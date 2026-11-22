@@ -9,6 +9,18 @@ const SCREEN_CONTROL_INVERSE_SCALE = "--canvas-control-inverse-scale";
 export const CANVAS_SCREEN_CONTROL_INVERSE_SCALE = `var(${SCREEN_CONTROL_INVERSE_SCALE}, var(--canvas-live-inverse-scale, 1))`;
 export const CANVAS_SCREEN_CONTROL_SCALE = `scale(${CANVAS_SCREEN_CONTROL_INVERSE_SCALE})`;
 
+const CANVAS_SETTLE_VIEWPORT_INPUT_EVENT = "canvas:settle-viewport-input";
+
+/** Settle native wheel input before another gesture or camera command takes over. */
+export function settleCanvasViewportInput(container: HTMLDivElement | null) {
+    container?.dispatchEvent(new Event(CANVAS_SETTLE_VIEWPORT_INPUT_EVENT));
+}
+
+export function subscribeCanvasViewportInputSettle(container: HTMLDivElement, listener: () => void) {
+    container.addEventListener(CANVAS_SETTLE_VIEWPORT_INPUT_EVENT, listener);
+    return () => container.removeEventListener(CANVAS_SETTLE_VIEWPORT_INPUT_EVENT, listener);
+}
+
 export function setCanvasGestureActive(container: HTMLDivElement | null, attribute: "canvasNodeDragging" | "canvasViewportInteracting", active: boolean) {
     if (!container || (container.dataset[attribute] === "true") === active) return;
     if (active) container.dataset[attribute] = "true";
