@@ -40,6 +40,11 @@ func (s *Service) activeResourceOSSSetting(userID string) (ossSettingValue, stri
 }
 
 func (s *Service) ossSettingForResource(userID string, resource *model.Resource) (ossSettingValue, error) {
+	return s.ossSettingForResourceWithSystemReader(userID, resource, s.readOSSSetting)
+}
+
+// A readonly caller must not trigger the legacy secret migration in readOSSSetting.
+func (s *Service) ossSettingForResourceWithSystemReader(userID string, resource *model.Resource, readSystem func() (*model.SystemSetting, ossSettingValue, error)) (ossSettingValue, error) {
 	var setting ossSettingValue
 	var err error
 	if resource.StorageSettingID != "" {
@@ -52,7 +57,7 @@ func (s *Service) ossSettingForResource(userID string, resource *model.Resource)
 			var current ossSettingValue
 			var currentErr error
 			if location != nil && location.Scope == "platform" {
-				_, current, currentErr = s.readOSSSetting()
+				_, current, currentErr = readSystem()
 			} else {
 				_, current, currentErr = s.readUserOSSSetting(userID)
 			}
@@ -73,7 +78,7 @@ func (s *Service) ossSettingForResource(userID string, resource *model.Resource)
 		// 先从用户 OSS 历史版本中按存储位置反查，不能把当前七牛配置猜给历史阿里云对象。
 		setting, err = s.userOSSSettingForResource(userID, resource)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			_, setting, err = s.readOSSSetting()
+			_, setting, err = readSystem()
 		}
 	}
 	if err != nil {

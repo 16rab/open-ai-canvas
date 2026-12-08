@@ -104,7 +104,10 @@ test("project heading, rail and inline panel stay in one corner without intercep
     expect(page).toContain("canvas-main-with-workspace");
     expect(styles).toContain(".canvas-main-with-workspace .canvas-editor-shell {\n    z-index: 0;");
     expect(page).toContain("heading={projectHeading}");
-    expect(page).toContain("projectHeading={dramaCanvas ? projectHeading : undefined}");
+    expect(page).toMatch(/projectHeading=\{\s*pptCanvas \? \([\s\S]*?\) : dramaCanvas \? \(\s*projectHeading\s*\) : undefined/);
+    expect(page).toContain("!focusMode && !refinementCanvas");
+    expect(page).toContain("<CanvasPPTSidebar");
+    expect(page).toContain("compact={refinementCanvas}");
     expect(panel).toMatch(/\{heading\}\s*<div\s+className="canvas-workspace-shell"/);
     expect(panel).not.toContain("screens.lg");
     expect(styles).toMatch(/\.canvas-workspace-corner \{[^}]*pointer-events: none;/);

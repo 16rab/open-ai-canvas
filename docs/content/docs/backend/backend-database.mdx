@@ -25,6 +25,32 @@ description: 影策后端核心持久化表与状态边界
 
 前后端与迁移一起升级。关闭自动迁移的实例运行 `migrate-schema up` 和 `migrate-schema verify`。回退前应待延迟删除及重试队列收尾，并使用匹配的应用版本与数据库备份。
 
+## 图片型 PPT
+
+图片型 PPT 使用独立项目身份，使用 Schema 122–124。在短剧批产（120）与发现广场（121）之后，迁移 122 `image_ppt_documents` 创建六张项目相关表；服务端按账号和项目校验资源归属。
+
+| 表 | 保存内容与约束 |
+| --- | --- |
+| `image_ppt_creation_drafts` | 迁移 123 `image_ppt_creation_drafts` 新增独立账号草稿表，SQLite 和 PostgreSQL 共用；按账号、最近更新时间和 ID 索引。每账号最多 20 份，每份最多 2 MiB JSON，内联原件不建立资源引用。新建锁定账号后检查数量，更新与删除校验账号及修订。 |
+| `image_ppt_projects` | 正文 JSON、页面顺序、逐页输入指纹和采纳状态、整体修订；编辑、采纳、报价消费和删除以所属项目行锁串行化。 |
+| `image_ppt_quotes` | 已保存修订、用途和页面、请求指纹、模型/协议/价格签名、公开费用快照、收费上限、有效期与消费记录；正文不存凭据。 |
+| `image_ppt_generations` | PPT 生成 ID、通用任务 ID、输入快照、报价及幂等键；不会创建独立供应商执行器。 |
+| `image_ppt_versions` | 候选固定资源 ID、输入指纹、尺寸与来源；完成任务不会自动采纳。迁移 124 `image_ppt_canvas_candidate_source` 增加 `source_canvas_id` 和 `source_node_id`，作为历史来源，不依赖画布继续存在。画布候选及保护其资源的引用同事务写入。复制项目时仅复制采纳快照并重建 ID。 |
+| `image_ppt_resource_refs` | 正文参考、报价/任务输入、候选输出、采纳和导出快照对图片资源的引用；参与个人删除、管理员删除及孤儿清理保护。 |
+| `image_ppt_export_snapshots` | 固定项目修订、页面顺序、采纳版本及图片资源的导出 manifest，避免导出中途切换版本。 |
+
+文档与相关快照计入用户存储预算。生成采用已有任务与收费预留表，任务、PPT 关联和报价消费同事务写入，提交后才发布队列事件；通用 Worker 完成时登记持久资源。跨账号资源不能挂入引用；活动任务未结束时不能删除项目。项目删除释放引用，但不直接删除仍有其他用途的图片。
+
+从上游版本升级前，先备份数据库与资源目录，再运行新版 `migrate-schema up`、`migrate-schema verify`。旧独立 PPT 开发分支曾把 PPT 迁移记作 120–122，和本版迁移账本冲突，不能直接升级。保留旧库和资源备份，需另行验证数据迁移方案；不要手动删除或改写迁移记录。
+
+### 本轮素材版本适配（asset-b1，Schema 不变）
+
+冻结方案复用账号 owned 的 `assets`、`asset_versions`、`asset_representations` 与 `resources`，不新增 schema。通用 ProjectAssetLink 仅表达项目关联，现有服务还绑定短剧 Project 校验，不能直接作为 PPT 页面固定版本合同；PPT 使用独立适配入口。目录按账号隔离、可跨图片 PPT 复用，不放入项目 document_json，旧正文 PUT 不会覆盖目录。
+
+素材稳定身份具有名称、管理备注和用途 category（logo/product/character/background/style/other，默认 other），kind 固定 image；用途存适配 metadata，底层通用 category=material，带 PPT 目录标记/ID 命名空间；只有适配器可追加版本，不可变地绑定永久 resourceId。目录有 owner 写锁与不透明 catalogRevision CAS，目录动作不递增 PPT revision。页面正文只保存 assetRefs 固定 pair，从指定版本解析资源，不跟随 primary/latest；pair 纳入渲染指纹，管理名称与备注不进入指纹或 prompt。显式确认所选页面后，在项目行锁事务中替换受影响 pair、重算输入并递增一次项目 revision。
+
+目录所有版本（含未被页面使用的旧版/新版）均受资源引用保护。报价、任务、候选、采用与导出快照保留原引用。整项目复制沿用同账号固定素材身份并建立副本资源引用；删除源项目不删除账号素材或破坏副本。通用素材写删/清理不得重写或删除受保护的版本资源绑定。旧无素材项目仍可读取保存。PPT payload 保持通用素材 canonical 字段，创建/追加版本使用 Resource 实际媒体元数据，管理备注更新保留媒体数据；旧客户端同步省略受管素材时保留，完整快照可往返，显式改写受管素材整次拒绝。通用 LinkProjectAsset 在事务前检查 asset.ID、link.AssetID 和 version.AssetID，并保留普通素材已有链接、首次版本和幂等重试。2026-12-01 已通过 asset-b1 冻结源码与隔离 SQLite 离线整合复核，具体证据见[待测试](/docs/progress/pending-test#图片型-ppt)；PostgreSQL 真实并发尚未验证。本轮不执行运行库迁移、重启或部署。
+
 ## 兑换码单账号限兑与能力池（Schema 111）
 
 版本 111 `redeem_batch_limits_and_capability_pools` 为 `redeem_batches` 增加非空布尔列 `one_per_user`（默认 `false`）和 `allowed_capability`（默认 `''` 无限制，可选 `'image'` / `'video'`），为 `redeem_codes` 增加复合索引 `idx_redeem_codes_batch_status_user`（`batch_id`、`status`、`redeemed_by`）。开启单账号限兑后同一用户在同一批次下仅能成功核销 1 个兑换码；历史批次默认保持不限次数。

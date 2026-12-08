@@ -70,6 +70,7 @@ export const deDE: Messages = {
             tasks: "Verlauf",
         },
         pageTitles: {
+            imagePPT: "Bild-PPT",
             home: "Erstellen",
             projects: "Kurzserien",
             canvas: "Freier Canvas",

@@ -14,6 +14,7 @@ import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import { AuthScene } from "@/pages/auth/auth-scene";
 import RouteErrorPage from "@/pages/route-error";
+import { ImagePPTPluginAccess } from "@/pages/image-ppt/plugin-access";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
 import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
@@ -72,6 +73,9 @@ const SharedCanvasPage = preloadableLazy(() => import("@/pages/canvas/shared"));
 const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const CreatePage = workspaceRoutePages.create;
 const EcommercePage = workspaceRoutePages.ecommerce;
+const ImagePPTLibraryPage = workspaceRoutePages.imagePPTLibrary;
+const ImagePPTCreatePage = workspaceRoutePages.imagePPTCreate;
+const ImagePPTWorkbenchPage = workspaceRoutePages.imagePPTWorkbench;
 const ImageWorkbenchPage = workspaceRoutePages.imageWorkbench;
 const VideoWorkbenchPage = workspaceRoutePages.videoWorkbench;
 const NotFound = preloadableLazy(() => import("@/pages/not-found"));
@@ -216,6 +220,19 @@ const routes: RouteObject[] = [
                 ],
             },
             { path: "/skills", element: <RequireAuth>{deferred(<SkillsPage />)}</RequireAuth> },
+            {
+                path: "/image-ppt",
+                element: (
+                    <RequireAuth>
+                        <ImagePPTPluginAccess />
+                    </RequireAuth>
+                ),
+                children: [
+                    { index: true, element: deferred(<ImagePPTLibraryPage />) },
+                    { path: "new", element: deferred(<ImagePPTCreatePage />) },
+                    { path: ":id", element: deferred(<ImagePPTWorkbenchPage />) },
+                ],
+            },
             { path: "/skills/:skillId/edit", element: <RequireSkillAdmin>{deferred(<SkillWorkbenchPage />)}</RequireSkillAdmin> },
             {
                 path: "/plugins",

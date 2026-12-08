@@ -4,6 +4,8 @@
   "assets": {"path":"/assets","title":"素材库","guide":"整理个人素材，查找生成结果和上传文件。"},
   "projects": {"path":"/projects","title":"短剧作品","feature":"shortDrama","guide":"选择作品进入制作台，查看各集进度、制作设置与成片。","commands":{"pasteScript":"打开原作粘贴页"}},
   "newDrama": {"path":"/projects/new","title":"新建短剧","feature":"shortDrama","guide":"导入原作，设置作品画幅、模型和制作参数后创建作品。小影生成正文后可以直接写入这里，默认先保存为草稿。"},
+  "imagePPT": {"path":"/image-ppt","title":"图片 PPT","guide":"帮助组织演示文稿、梳理逐页内容和视觉表达。建议由用户审阅；制作台的生成、采用和导出均由用户确认。"},
+  "newImagePPT": {"path":"/image-ppt/new","title":"新建图片 PPT","guide":"可从主题、汇报要求、逐页标题、逐页原稿或空白开始。帮助用户整理输入并在工作台继续。"},
   "tasks": {"path":"/tasks","title":"任务中心","feature":"taskCenter","guide":"查看任务状态、失败原因和生成结果。","commands":{"taskForm":"打开新建任务表单"}},
   "image": {"path":"/toolbox/image","title":"生图工作台","feature":"imageWorkbench"},
   "video": {"path":"/toolbox/video","title":"视频工作台","feature":"videoWorkbench"},

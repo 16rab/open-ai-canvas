@@ -70,6 +70,7 @@ export const jaJP: Messages = {
             tasks: "履歴",
         },
         pageTitles: {
+            imagePPT: "画像 PPT",
             home: "作成",
             projects: "ショートドラマ制作",
             canvas: "フリーキャンバス",

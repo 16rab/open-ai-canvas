@@ -15,6 +15,7 @@ const (
 	PluginAIArtCritique       = "ai-art-critique"
 	PluginMediaConversion     = "media-conversion"
 	PluginUserFeedback        = "user-feedback"
+	PluginImagePPT            = "image-ppt"
 
 	PluginOriginOfficial = "official"
 	PluginOriginSystem   = "system"
@@ -59,6 +60,10 @@ type AdminPluginStateView struct {
 }
 
 var officialApplicationPolicies = map[string]PluginManagementView{
+	PluginImagePPT: {
+		Origin: PluginOriginOfficial, Kind: PluginKindApplication,
+		ActivationScope: PluginScopeUser, ConfigurationScope: PluginConfigurationNone,
+	},
 	PluginOfficialAssetLibrary: {
 		Origin: PluginOriginOfficial, Kind: PluginKindApplication,
 		ActivationScope: PluginScopeSystem, ConfigurationScope: PluginConfigurationSystem,
@@ -213,6 +218,8 @@ func (s *Service) pluginStateForUser(actor *model.User, pluginID string, items [
 			platformAvailable = platformState.Available
 		}
 	}
+	packageAvailable := pluginID != PluginImagePPT || (hasRuntime && runtimePlugin.Source == PluginOriginOfficial && runtimePlugin.Status == "enabled")
+	platformAvailable = platformAvailable && packageAvailable
 
 	userEnabled := false
 	userConfigured := false
@@ -248,7 +255,9 @@ func (s *Service) pluginStateForUser(actor *model.User, pluginID string, items [
 		CanToggle:        policy.ActivationScope == PluginScopeUser && platformAvailable,
 		CanConfigure:     policy.ConfigurationScope == PluginConfigurationUser && platformAvailable,
 	}
-	if !platformAvailable {
+	if !packageAvailable {
+		state.BlockedReason = "图片 PPT 插件包不可用"
+	} else if !platformAvailable {
 		state.BlockedReason = "管理员已停用该插件"
 	} else if policy.ActivationScope == PluginScopeSystem {
 		state.BlockedReason = "系统插件由管理员统一管理"

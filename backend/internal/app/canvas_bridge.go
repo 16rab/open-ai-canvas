@@ -198,7 +198,8 @@ func (s *Service) UserAsset(userID string, id string) (json.RawMessage, error) {
 }
 
 func (s *Service) UpsertUserAsset(userID string, raw json.RawMessage) (UserDataSummary, error) {
-	return s.canvasDomain().UpsertUserAsset(userID, raw)
+	result, err := s.canvasDomain().UpsertUserAsset(userID, raw)
+	return result, imagePPTManagedAssetError(err)
 }
 
 func (s *Service) DeleteUserAsset(userID string, id string) error {
@@ -218,7 +219,8 @@ func (s *Service) UserAssets(userID string) ([]json.RawMessage, error) {
 }
 
 func (s *Service) ReplaceUserAssets(userID string, req AssetsSyncRequest) ([]json.RawMessage, error) {
-	return s.canvasDomain().ReplaceUserAssets(userID, req)
+	result, err := s.canvasDomain().ReplaceUserAssets(userID, req)
+	return result, imagePPTManagedAssetError(err)
 }
 
 func (s *Service) UserCanvasProjects(userID string) ([]json.RawMessage, error) {

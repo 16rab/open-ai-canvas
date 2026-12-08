@@ -57,6 +57,9 @@ func (s *Service) authorizeAgentWorkspacePage(actor *model.User, id string) erro
 		_, err := s.requireReferralAccess(actor)
 		return err
 	}
+	if id == "imagePPT" || id == "newImagePPT" {
+		return s.RequirePluginForUser(actor.ID, PluginImagePPT)
+	}
 	if page.Feature != "" {
 		return s.RequireFeature(page.Feature)
 	}
@@ -81,9 +84,9 @@ type agentDirectoryQuery struct {
 	Days   int    `json:"days"`
 }
 
-func authorizeAgentWorkspaceSource(repo *repository.Repository, userID string, req CloudAgentRequest) error {
+func authorizeAgentWorkspaceSource(repo *repository.Repository, userID string, req CloudAgentRequest, svc *Service) error {
 	if req.PageContext != nil {
-		return (&Service{repo: repo}).authorizeAgentPage(userID, req.PageContext)
+		return agentWorkspaceService(repo, svc).authorizeAgentPage(userID, req.PageContext)
 	}
 	if _, err := agentWorkspaceActor(repo, userID); err != nil {
 		return err
@@ -93,6 +96,14 @@ func authorizeAgentWorkspaceSource(repo *repository.Repository, userID string, r
 	}
 	_, err := repo.CanvasProjectMetadataForUser(userID, req.CanvasID)
 	return err
+}
+
+func agentWorkspaceService(repo *repository.Repository, svc *Service) *Service {
+	workspace := &Service{repo: repo}
+	if svc != nil {
+		workspace.pluginRuntime = svc.pluginRuntime
+	}
+	return workspace
 }
 
 func (query *agentDirectoryQuery) normalize() error {
@@ -268,7 +279,7 @@ func agentStorageDiagnosis(repo *repository.Repository, admin bool) (any, error)
 	return result, nil
 }
 
-func cloudAgentWorkspaceOpen(repo *repository.Repository, userID string, _ *cloudAgentRuntime, call cloudAgentCall, _ ...*Service) (any, error) {
+func cloudAgentWorkspaceOpen(repo *repository.Repository, userID string, _ *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {
 	var args struct {
 		PageID   string `json:"pageId"`
 		CanvasID string `json:"canvasId"`
@@ -291,7 +302,7 @@ func cloudAgentWorkspaceOpen(repo *repository.Repository, userID string, _ *clou
 		}
 		return map[string]any{"status": "requested", "title": row.Title, "destination": map[string]any{"canvasId": row.ID}}, nil
 	}
-	if err := (&Service{repo: repo}).authorizeAgentWorkspacePage(actor, args.PageID); err != nil {
+	if err := agentWorkspaceService(repo, cloudAgentToolService(services)).authorizeAgentWorkspacePage(actor, args.PageID); err != nil {
 		return nil, err
 	}
 	title := agentWorkspacePages[args.PageID].Title
@@ -312,7 +323,7 @@ type agentFormAction struct {
 	Number *float64 `json:"number,omitempty"`
 }
 
-func prepareAgentFormAction(repo *repository.Repository, userID string, page *CloudAgentPageContext, call cloudAgentCall) (agentFormAction, cloudAgentApprovalPreview, error) {
+func prepareAgentFormAction(repo *repository.Repository, userID string, page *CloudAgentPageContext, call cloudAgentCall, svc *Service) (agentFormAction, cloudAgentApprovalPreview, error) {
 	var action agentFormAction
 	var preview cloudAgentApprovalPreview
 	if _, err := agentWorkspaceActor(repo, userID); err != nil {
@@ -341,7 +352,7 @@ func prepareAgentFormAction(repo *repository.Repository, userID string, page *Cl
 	}
 	pageTitle := "当前个人画布"
 	if page != nil {
-		if err := (&Service{repo: repo}).authorizeAgentPage(userID, page); err != nil {
+		if err := agentWorkspaceService(repo, svc).authorizeAgentPage(userID, page); err != nil {
 			return action, preview, err
 		}
 		if page.Kind == "workspace" {
@@ -354,20 +365,20 @@ func prepareAgentFormAction(repo *repository.Repository, userID string, page *Cl
 	return action, preview, nil
 }
 
-func previewAgentFormAction(repo *repository.Repository, userID string, page *CloudAgentPageContext, call cloudAgentCall, _ *Service) (cloudAgentApprovalPreview, error) {
-	_, preview, err := prepareAgentFormAction(repo, userID, page, call)
+func previewAgentFormAction(repo *repository.Repository, userID string, page *CloudAgentPageContext, call cloudAgentCall, svc *Service) (cloudAgentApprovalPreview, error) {
+	_, preview, err := prepareAgentFormAction(repo, userID, page, call, svc)
 	return preview, err
 }
 
-func applyAgentFormAction(repo *repository.Repository, userID string, page *CloudAgentPageContext, call cloudAgentCall, _ *Service) (any, error) {
-	action, preview, err := prepareAgentFormAction(repo, userID, page, call)
+func applyAgentFormAction(repo *repository.Repository, userID string, page *CloudAgentPageContext, call cloudAgentCall, svc *Service) (any, error) {
+	action, preview, err := prepareAgentFormAction(repo, userID, page, call, svc)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"status": "requested", "callId": call.ID, "formAction": action, "title": preview.Title}, nil
 }
 
-func cloudAgentWorkspaceControl(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, _ ...*Service) (any, error) {
+func cloudAgentWorkspaceControl(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {
 	var args struct {
 		Action string  `json:"action"`
 		Label  string  `json:"label"`
@@ -404,7 +415,7 @@ func cloudAgentWorkspaceControl(repo *repository.Repository, userID string, stat
 	default:
 		return nil, BadAuthRequest("未知页面动作")
 	}
-	if err := authorizeAgentWorkspaceSource(repo, userID, state.Request); err != nil {
+	if err := authorizeAgentWorkspaceSource(repo, userID, state.Request, cloudAgentToolService(services)); err != nil {
 		return nil, err
 	}
 	if (args.Action == "inspect" || args.Action == "search") && cloudAgentPreviousWorkspaceControl(state, call) {

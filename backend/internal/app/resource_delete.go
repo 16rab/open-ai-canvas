@@ -43,6 +43,11 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 	if len(assetRecords) != len(assetIDs) {
 		return NotFound("素材不存在或无权删除")
 	}
+	for _, asset := range assetRecords {
+		if repository.IsImagePPTAssetID(asset.ID) {
+			return imagePPTError("image_ppt_asset_managed", repository.ErrImagePPTAssetManaged.Error())
+		}
+	}
 	// 删除语义（产品约定，勿收紧）：
 	//   - purge=true 是用户在素材库确认后的「彻底删除」（单个 DELETE、批量删除、清空回收站），
 	//     不因画布、任务、项目或画布历史快照仍引用而拒绝；旧引用随之失效，画布保存时由
@@ -148,6 +153,11 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 				logReferences, snapshotErr = s.repo.APICallLogResourceReferences(userID, ownedIDs)
 				snapshot.Direct = append(snapshot.Direct, logReferences...)
 			}
+			if snapshotErr == nil {
+				var pptReferences []repository.ResourceDirectReference
+				pptReferences, snapshotErr = s.repo.ImagePPTResourceReferences(userID, ownedIDs)
+				snapshot.Direct = append(snapshot.Direct, pptReferences...)
+			}
 		} else {
 			snapshot, snapshotErr = s.repo.ResourceReferenceSnapshotExcludingAssets(userID, assetIDs, ownedIDs)
 		}
@@ -161,7 +171,7 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 					sharedAssetResourceIDs[reference.ResourceID] = struct{}{}
 					continue
 				}
-				if reference.Kind == "素材" || reference.Kind == repository.DramaResourceReferenceKind {
+				if reference.Kind == "素材" || reference.Kind == repository.DramaResourceReferenceKind || reference.Kind == repository.ImagePPTResourceReferenceKind {
 					sharedAssetResourceIDs[reference.ResourceID] = struct{}{}
 					continue
 				}

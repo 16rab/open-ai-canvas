@@ -70,6 +70,7 @@ export const koKR: Messages = {
             tasks: "기록",
         },
         pageTitles: {
+            imagePPT: "이미지 PPT",
             home: "창작",
             projects: "숏드라마 제작",
             canvas: "자유 캔버스",

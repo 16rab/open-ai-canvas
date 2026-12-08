@@ -120,6 +120,11 @@ func (r *Repository) UserStorageUsage(userID string) (UserStorageUsage, error) {
 	if err != nil {
 		return usage, err
 	}
+	if pptBytes, pptErr := r.ImagePPTStoredBytes(userID); pptErr != nil {
+		return usage, pptErr
+	} else {
+		usage.CanvasBytes += pptBytes
+	}
 	usage.MCPLimitBytes = MCPStorageLimitBytes
 	if usage.AgentBytes, err = r.AgentStoredBytes(userID); err != nil {
 		return usage, err
@@ -145,6 +150,11 @@ func (r *Repository) UserStructuredStorageUsage(userID string) (UserStorageUsage
 		query = strings.ReplaceAll(query, ", '') AS BLOB))", ", ''))")
 	}
 	err := r.db.Raw(query, userID, userID, userID, userID).Scan(&usage).Error
+	if err != nil {
+		return usage, err
+	}
+	pptBytes, err := r.ImagePPTStoredBytes(userID)
+	usage.CanvasBytes += pptBytes
 	return usage, err
 }
 

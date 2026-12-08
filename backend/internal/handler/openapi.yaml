@@ -48,7 +48,160 @@ tags:
     description: 站点姿势库：浏览、选用，管理员导入与图片同步
   - name: discover
     description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
+  - name: image-ppt
+    description: 图片型 PPT（需启用插件）
 paths:
+  /image-ppt/v1/projects/{id}/pages/{pageId}/region-candidate:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: pageId, required: true, schema: { type: string } }
+    post:
+      tags: [image-ppt]
+      summary: 基于当前采用图生成局部替换候选
+      description: 编辑结果为当前账号名下的整页图片，宽高比的相对偏差不超过 1%。选区坐标以采用图左上角为原点，单位为整数像素。所有选区必须完全位于图内且互不重叠，允许边缘相接。只替换选区并集，生成一个无损 PNG 候选，不改变采用图或项目修订。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision, baseVersionId, editedResourceId]
+              oneOf:
+                - required: [x, y, width, height]
+                  not: { required: [regions] }
+                - required: [regions]
+                  not:
+                    anyOf:
+                      - required: [x]
+                      - required: [y]
+                      - required: [width]
+                      - required: [height]
+              properties:
+                expectedRevision: { type: integer, format: int64, minimum: 1 }
+                baseVersionId: { type: string, minLength: 1 }
+                editedResourceId: { type: string, minLength: 1 }
+                x: { type: integer, minimum: 0 }
+                y: { type: integer, minimum: 0 }
+                width: { type: integer, minimum: 1 }
+                height: { type: integer, minimum: 1 }
+                regions:
+                  type: array
+                  minItems: 1
+                  maxItems: 16
+                  items:
+                    type: object
+                    required: [x, y, width, height]
+                    properties:
+                      x: { type: integer, minimum: 0 }
+                      y: { type: integer, minimum: 0 }
+                      width: { type: integer, minimum: 1 }
+                      height: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: data 为含新 PNG 候选的完整项目详情 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'image_ppt_revision_conflict、image_ppt_region_base_changed 或 image_ppt_candidate_outdated' }
+  /image-ppt/v1/projects/{id}/pages/{pageId}/canvas-candidate:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+      - { in: path, name: pageId, required: true, schema: { type: string } }
+    post:
+      tags: [image-ppt]
+      summary: 将已保存的精修画布图片注册为候选
+      description: 画布必须是当前账号保存的 `ppt-<projectId>`，图片节点的 `metadata.storageKey` 必须为 `resource:<resourceId>`。就绪图片的原始宽高比与文稿画幅的相对偏差最多 1%。允许首张候选，不改变采用状态或项目修订；相同页面、节点、资源及输入指纹重试返回同一版本。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision, canvasId, nodeId, resourceId, expectedInputHash]
+              properties:
+                expectedRevision: { type: integer, format: int64, minimum: 1 }
+                canvasId: { type: string, minLength: 1, maxLength: 80 }
+                nodeId: { type: string, minLength: 1, maxLength: 160 }
+                resourceId: { type: string, minLength: 1, maxLength: 80 }
+                expectedInputHash: { type: string, minLength: 64, maxLength: 64 }
+      responses:
+        '200': { description: 'data 为 {project,versionId}；候选携带 canvasSource: {canvasId,nodeId}' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'image_ppt_revision_conflict、image_ppt_candidate_outdated 或 image_ppt_canvas_node_mismatch' }
+  /image-ppt/drafts:
+    get:
+      tags: [image-ppt]
+      summary: 列出当前账号的创建草稿，最多 20 份，按最近更新排序
+      responses:
+        '200': { description: 'data.drafts[] 含 id、title、revision、updatedAt，不含 state' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [image-ppt]
+      summary: 创建账号草稿
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, state]
+              properties:
+                title: { type: string, description: 去除首尾空白后为 1–240 UTF-8 字节 }
+                state: { type: object, description: JSON 不超过 2 MiB，含内联原件 }
+      responses:
+        '200': { description: 'data 含 id、title、revision（初始为 1）、updatedAt、state' }
+        '400': { description: image_ppt_draft_invalid }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { description: image_ppt_draft_limit_reached }
+        '413': { description: image_ppt_draft_too_large }
+  /image-ppt/drafts/{id}:
+    parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+    get:
+      tags: [image-ppt]
+      summary: 读取当前账号的完整创建草稿
+      responses:
+        '200': { description: 'data 含 id、title、revision、updatedAt、state' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: image_ppt_draft_not_found }
+    put:
+      tags: [image-ppt]
+      summary: 校验修订后替换完整创建草稿
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, state, revision]
+              properties:
+                title: { type: string, description: 去除首尾空白后为 1–240 UTF-8 字节 }
+                state: { type: object, description: JSON 不超过 2 MiB，含内联原件 }
+                revision: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200': { description: 'data 含 id、title、新 revision、updatedAt、state' }
+        '400': { description: image_ppt_draft_invalid }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: image_ppt_draft_not_found }
+        '409': { description: image_ppt_draft_revision_conflict }
+        '413': { description: image_ppt_draft_too_large }
+    delete:
+      tags: [image-ppt]
+      summary: 校验修订后删除创建草稿
+      parameters: [{ in: query, name: revision, required: true, schema: { type: integer, format: int64, minimum: 1 } }]
+      responses:
+        '200': { description: 'data 为 {deleted:true}' }
+        '400': { description: image_ppt_draft_invalid }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: image_ppt_draft_not_found }
+        '409': { description: image_ppt_draft_revision_conflict }
   /teams:
     get:
       tags: [teams]

@@ -42,6 +42,9 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if task.MediaRecoveryJSON != "" {
 		return nil, BadAuthRequest("作品已生成，请使用重试保存，不要重复生成")
 	}
+	if strings.HasPrefix(task.Operation, "image_ppt_") {
+		return nil, imagePPTError("image_ppt_quote_required", "演示文稿重做需要新的报价，请回到演示文稿重新生成")
+	}
 	if task.CreationSubmissionID != nil {
 		return nil, creationConflict("智能创作重做需要新的报价批准，请回到创作会话继续")
 	}

@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { workspaceAgentPage } from "@/lib/agent-page-context";
+import { IMAGE_PPT_PLUGIN_ID } from "@/lib/plugins/image-ppt";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
+import { usePluginStore } from "@/stores/use-plugin-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { TeamInvitationCenter } from "@/components/layout/team-invitation-center";
 import { TeamSpaceDirectoryHost } from "@/components/layout/team-space-directory";
@@ -32,20 +34,21 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const admin = useUserStore((state) => state.user?.role === "admin");
     const features = useUserStore((state) => state.features);
     const referralAvailable = useUserStore((state) => state.referralAvailable);
+    const imagePPTEnabled = usePluginStore((state) => state.pluginStates[IMAGE_PPT_PLUGIN_ID]?.effectiveEnabled === true);
     const pageActivity = useGlobalAgentStore((state) => state.pageActivity);
     useEffect(() => {
         if (pageActivity?.status !== "running" || pageActivity.kind !== "navigation" || !pageActivity.target) return;
         if (`${pathname}${search}` === pageActivity.target) useGlobalAgentStore.getState().finishPageActivity(pageActivity.id, "success");
     }, [pageActivity, pathname, search]);
     useLayoutEffect(() => {
-        const binding = userId && workspaceAgentPage(pathname, { admin, features, referralAvailable });
+        const binding = userId && workspaceAgentPage(pathname, { admin, features, referralAvailable, imagePPTEnabled });
         if (!binding) return;
         useGlobalAgentStore.getState().setPage(binding);
         return () => {
             const current = useGlobalAgentStore.getState().page?.context;
             if (current?.kind === "workspace" && current.pageId === binding.context.pageId) useGlobalAgentStore.getState().setPage(null);
         };
-    }, [pathname, userId, admin, features, referralAvailable]);
+    }, [pathname, userId, admin, features, referralAvailable, imagePPTEnabled]);
     const teamsEnabled = useUserStore((state) => state.features.teamsEnabled);
     useEffect(() => {
         if (!userId || adminWorkspace) return;

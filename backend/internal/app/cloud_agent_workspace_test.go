@@ -269,7 +269,7 @@ func TestCloudAgentWorkspaceBrowserControls(t *testing.T) {
 	if _, err := cloudAgentWorkspaceControl(service.repo, "user", state, command); err == nil {
 		t.Fatal("unregistered page command")
 	}
-	if err := authorizeAgentWorkspaceSource(service.repo, "user", CloudAgentRequest{CanvasID: "missing"}); err == nil {
+	if err := authorizeAgentWorkspaceSource(service.repo, "user", CloudAgentRequest{CanvasID: "missing"}, service); err == nil {
 		t.Fatal("missing source canvas")
 	}
 }

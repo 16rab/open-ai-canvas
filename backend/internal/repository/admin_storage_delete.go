@@ -70,6 +70,9 @@ func (r *Repository) DeleteAdminResources(resources []model.Resource, deletionJo
 		if len(current) != len(resources) {
 			return ErrAdminResourceDeleteChanged
 		}
+		if err := New(tx).RequireNoImagePPTResourceReferences(resourceIDs); err != nil {
+			return err
+		}
 		for _, check := range []struct {
 			model any
 			query string

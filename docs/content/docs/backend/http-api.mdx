@@ -24,6 +24,94 @@ description: 信封、错误码与 OpenAPI
 - `DELETE /api/dramas/:id/shots/:shotId?undo=1` 返回 `deleteAfter`。截止前可 `POST /api/dramas/:id/shots/:shotId/undo-delete` 恢复，过期返回 409。`POST /api/dramas/:id/shots/:shotId/insert` 支持 `position: "segment_after"`。清空的集可 `POST /api/dramas/:id/episodes/:episodeId/shots` 新建首镜。
 - 作品设置接受 `mediaRetries`（1–5 次，默认 3 次）、`imageConcurrency` 和 `videoConcurrency`（各 1–16，0 沿用作品并发）、`confirmBatch`、`confirmDelete` 和 `referenceLimit`（0 跟随模型）。任务上的 `autoRetry`、`retryLimit`、`nextRetryAt` 可用于显示退避进度。已生成媒体和待核账任务保留原任务处理。
 
+## 图片型 PPT
+
+个人入口为 `/image-ppt`、`/image-ppt/new`、`/image-ppt/:id`。接口前缀 `/api/image-ppt/v1/projects`，使用登录 Cookie、统一业务信封和当前账号归属校验。平台须开放 `image-ppt` 官方插件，账号须在插件中心启用后才可访问；已登录但插件未启用时返回 HTTP 403。文稿最多 80 页，`aspectRatio` 支持 `16:9`、`4:3` 和 `9:16`。
+
+修改画幅会更新所有页面的出图指纹。已采用图片保留，画幅不再匹配时导出预检返回阻断项 `image_ppt_export_aspect_ratio_changed`，`allowStale` 只允许同画幅的旧内容图。图片报价的 `options.aspectRatio` 返回已保存的项目画幅，模型的比例参数或声明的像素档位需匹配该画幅。
+
+素材拆分使用现有报价和任务接口的 `purpose: "assets"`，以保存的整稿为输入，生成可审阅的文字提案。文稿 JSON 的 `projectAssets` 记录显式加入项目的素材版本，`pages[].assetNeeds` 保存逐页素材名称与生图提示词。真实图片绑定使用既有 `assetRefs`；未补图的需求可保留为文字。
+
+文稿可保存 `plan.objective` 和 `plan.coreMessage`，分别最多 1800 个 UTF-8 字节。大纲提案可返回包含这两项和 `pages[]` 的 JSON 对象。逐页提案的 `pageId` 对应已有页面，采纳时补充结论、证据、版式和元素。新绑定从项目已固定的 `assetId/versionId` 解析，`pages[].assetRefs[].usage: "background"` 指定背景参考。省略 `usage` 表示外观参考。原样合成继续用 `originalAssetId`，其指定素材的背景用途会清空。任务按当前修订冻结已解析的出图提示词与参考资源。
+
+在 `elementDrafts[]` 保存无图元素设定，每项含 `id/title/description?/prompt`。单个参考元素编写提示词用 `element_prompt`，生成独立参考图用 `element_image`。两者在 `task.input.imagePPTElementKey` 传 `asset:<assetId>`、`draft:<id>` 或 `need:<从 0 开始的索引>`，需求项同时通过 `pageId` 指定所在页面。记录返回 `elementKey` 及文字提案或候选图 `resourceId`。参考图报价采用单张 1:1，候选图引用由项目保留，采纳时走现有的素材创建或新增版本接口。已入库元素的创建与编辑接口可传 `prompt`，最多 6000 个 UTF-8 字节，保存在素材元数据里。
+
+创建、保存和详情使用可选字段 `sourceDocuments[]`，每项含 `id/title/fileName/mimeType/text/resourceId`，可通过 `excludeFromPlanning: true` 保留原件同时排除 AI 规划。PDF 的 `pageLocations[]` 保存原件页码和解析文字的 UTF-16 偏移。页面的 `sourceCitations[]` 用 `documentId/location` 指向原件页码或解析段落序号。每个项目最多 32 项资料，提取的文字合计最多 60,000 个 UTF-8 字节，原件使用当前账号名下已就绪的文件资源，每件最多 20 MiB。保存文稿时同步维护原件引用，项目复制保留引用，移除资料或删除项目后释放对应引用。
+
+文稿可保存 `terminology` 作为整稿生图口径，`pages[].evidence` 仅用于审阅。页面可将一个已绑定的固定素材标记为 `originalAssetId`。生图为它留位，采用候选时服务端把它等比合成到右侧并保存独立的 PNG 版本，导出使用该采用版本。审阅用途 `review` 走原报价与文本任务接口，服务端固定该页当前采用图，任务返回只读报告。审阅须选用支持图片输入的模型。
+
+| 接口（相对前缀） | 请求与结果 |
+| --- | --- |
+| `GET /` | 返回 `data.projects[]`，含 `id/title/revision/aspectRatio/pageCount/coverResourceId/createdAt/updatedAt`。 |
+| `POST /` | 创建 `{title,aspectRatio,outline,style,referenceResourceIds,pages}`。逐页保存 `{id,title,content,conclusion?,storyLink?,notes,description,style,referenceResourceIds}`，仅存文稿与永久资源 ID。 |
+| `GET /:id` | 返回项目、逐页 `revision/inputHash/adoptedVersionId/stale/versions` 和关联 `generations`。读取已持久任务及资源，不向模型重新提交请求。 |
+| `PUT /:id` | 提交完整正文及 `expectedRevision`；旧修订返回 409 `image_ppt_revision_conflict`。页面编排沿用稳定页面 ID 与正文数组顺序，允许零页草稿、最多 80 页；删除 queued/running 图片任务关联页面整次返回 409 `image_ppt_page_busy`，纯重排允许。前端保留本地草稿，解决冲突前阻止生成、采纳和导出。 |
+| `POST /:id/duplicate` | 提交 `expectedRevision`；复制已保存正文及已采纳图片快照，重建项目、页面和版本 ID，不复制运行任务、报价或候选历史，也不生成图片。 |
+| `DELETE /:id` | 请求正文带 `expectedRevision`；活动任务存在时拒绝删除。删除项目释放该项目的资源引用，不直接删除共享图片。 |
+| `POST /:id/quotes` | `{expectedRevision,pageId?,purpose,task}`，`purpose=image/outline/description/assets/review/rewrite/insert/element_prompt/element_image`。改写和插入以 `pageId` 指定现有页面或插入锚点。参数来自 `prepareBackendGenerationTask`，仅支持后端受管系统模型。返回固定内容、模型、参数、费用上限和 `expiresAt` 的报价，五分钟有效；不提交上游生成。 |
+| `POST /:id/generations` | `{quoteId,idempotencyKey,task}`。服务端核对已保存修订、输入指纹、参数、当前模型协议和价格；在同一事务记录任务、收费预留、生成关联及报价消费。相同键与相同参数返回原生成记录，改参数复用键返回 409。 |
+| `POST /:id/pages/:pageId/adopt` | `{expectedRevision,versionId}`；只采纳归属当前项目、页面且输入指纹仍匹配的候选，更新项目修订。所有新图片包括首次结果均仅进入候选。 |
+| `POST /:id/pages/:pageId/region-candidate` | 必填 `expectedRevision/baseVersionId/editedResourceId`，另提交顶层 `x/y/width/height`（单选区）或 `regions: [{x,y,width,height}, …]`（1–16 个选区），不可混用。以当前采用图左上角为 `(0,0)`，所有矩形均须使用整数像素、完全位于图内且互不重叠；允许边缘相接。无效选区返回 400，不写入候选或资源。编辑结果须是当前账号名下的整页图片，相对采用图宽高比偏差最多 1%。服务端缩放至采用图尺寸，仅替换选区并集，写入一个独立无损 PNG 和一个候选版本，保持并集外像素、采用图、项目修订和生成历史不变；返回完整项目详情。不匹配的采用版本返回 409 `image_ppt_region_base_changed`，旧指纹返回 409 `image_ppt_candidate_outdated`。 |
+| `POST /:id/pages/:pageId/canvas-candidate` | `{expectedRevision,canvasId,nodeId,resourceId,expectedInputHash}`；成功返回 `data.{project,versionId}`。须使用当前账号已保存的 `ppt-<projectId>` 画布；`image` 节点的 `metadata.storageKey` 须为 `resource:<resourceId>`。资源须是当前账号已就绪的图片，原始宽高比相对项目画幅偏差不超过 1%。允许提交首张候选，不自动采用，不改变项目修订。版本返回 `canvasSource: {canvasId,nodeId}`，即使以后删除画布或节点，图片仍由文稿引用。所有校验通过后，相同页面、节点、资源和指纹重试返回同一 `versionId`。旧修订、旧指纹和节点类型或资源不匹配分别返回 409 `image_ppt_revision_conflict`、`image_ppt_candidate_outdated`、`image_ppt_canvas_node_mismatch`；找不到归属当前账号的项目、画布、资源或已保存的节点/页面返回 404；无效参数、画幅或资源类型/状态返回 400。 |
+| `POST /:id/adopt-candidates` | `{expectedRevision,selections:[{pageId,versionId}]}`，1–80 个不重复的页面。沿用单页候选校验，在同一事务中更新全部页面并递增一次项目修订。 |
+| `POST /:id/export-preflight` | `{expectedRevision,pageIds,allowStale}`；只读返回 `data.{projectId,revision,pageIds,allowStale,canExport,adoptedVersions,issues}`。`adoptedVersions[]` 含 `pageId/versionId/resourceId`（未采用时版本与资源为空）；`issues[]` 含 `pageId/pageNumber/issueCode/blocking/message`，按全稿顺序，页码是全稿 1-based。 |
+| `POST /:id/export-manifest` | `{expectedRevision,pageIds,allowStale,adoptedVersions?}`；空 `pageIds` 明确选择全部页面，非空按项目顺序，重复或未知页 ID 拒绝。重新校验并固定版本、资源与顺序；可回传预检的 `adoptedVersions[]`（`pageId/versionId`），采用身份变化返回 409 `image_ppt_export_selection_changed`。未采纳、不可读或未确认旧图时整次失败。 |
+
+预检成功读取使用正常业务信封，`canExport` 表示没有 `blocking=true` 问题；旧修订及归属错误仍分别返回 409 和 404。问题代码均以 `image_ppt_export_` 为前缀：`not_generated`（无采用且无成功版本）、`candidate_not_adopted`（无采用但有成功版本，包含仅旧候选）、`stale`（允许旧图后改为提醒）、`resource_unreadable`（始终阻断）、`candidate_pending_review`、`generation_in_progress`、`generation_failed`（后三者为审阅提醒，不阻断有效采用图）。空稿为 `empty_document`，页 ID 为空、页码为 0。资源不可读应有校验或读取失败证据。服务端检查所有权、ready/image/尺寸，经本地或资源绑定 OSS 读取最多 1 MiB 图片头并执行 DecodeConfig；不保证完整图片数据可解码。预检不生成、不修改报价账务、不写快照或引用，也不触发旧 OSS 配置的惰性重加密；普通非预检读取保留现有迁移语义。导出仍须最终重验，客户端完整读取和解码全部图片，失败时整次终止。
+
+单页复制仅在草稿中复制可编辑内容和参考图引用，新页面 ID 紧随原页；不复制采用图、候选、任务或报价，不新增复制快照接口。该动作与已保存整项目复制保留采用图的现有接口不同。
+
+页面原文、结论、视觉描述、风格或参考图变化会保留旧采用图并标记 `stale`。项目名称、故事线衔接和演讲备注独立保存。项目摘要的 `currentAdopted` 统计输入与采用版本一致的页面，资源读取仍由导出预检确认。文本提案须比较确认后写入草稿。PPT 图片和文本均沿用现有 `canvas_image`、`canvas_text` 准入、路由、Worker、计费及资源落盘。失败重试从工作台重新报价。
+
+浏览器对固定 manifest 中每个资源调用已有鉴权资源读取，解码全部图片后制作 PPTX。每页恰好一张内嵌整页栅格图片；无可独立编辑的正文形状、表格或外链图片。缺失、空文件、下载失败或解码失败会阻止整个导出并提示页面，不跳页、不自动采用候选、不调用模型。备注仅存项目，不导出为页面正文。
+
+本轮未启动服务、Worker 或真实模型链路。API 行为、真实计费、跨设备恢复与 PowerPoint/WPS 兼容性仍见[待测试](/docs/progress/pending-test#图片型-ppt)。
+
+### 创建草稿
+
+独立前缀 `/api/image-ppt/drafts`。创建草稿按当前登录账号隔离，与已创建的演示文稿互不影响；沿用图片型 PPT 的插件可用性和账号启用校验。
+
+| 接口（相对前缀） | 请求与结果（业务信封内的 `data`） |
+| --- | --- |
+| `GET /` | `{drafts:[{id,title,revision,updatedAt}]}`，按最近更新排序，不返回 `state`。 |
+| `POST /` | 提交 `{title,state}`；返回 `{id,title,revision,updatedAt,state}`，初始 `revision` 为 `1`。 |
+| `GET /:id` | 返回完整草稿。 |
+| `PUT /:id` | 提交 `{title,state,revision}`；仅当修订匹配才替换内容，返回修订加一后的完整草稿。 |
+| `DELETE /:id?revision=<revision>` | 仅当修订匹配才删除；成功返回 `{deleted:true}`。 |
+
+每账号最多 20 份。`title` 去除首尾空白后为 1–240 UTF-8 字节；`state` 必须是 JSON 对象，其原始 JSON 最多 2 MiB，包含内联 Base64 原件的编码开销。草稿不保留外部资源引用。
+
+| HTTP 状态 | `reason` | 含义 |
+| --- | --- | --- |
+| 400 | `image_ppt_draft_invalid` | 请求、标题、状态类型或修订号无效。 |
+| 413 | `image_ppt_draft_too_large` | 状态或请求体超限。 |
+| 404 | `image_ppt_draft_not_found` | 草稿不存在或不属于当前账号。 |
+| 409 | `image_ppt_draft_revision_conflict` | 已被其他操作修改，提交的修订过期。 |
+| 409 | `image_ppt_draft_limit_reached` | 当前账号已达草稿数量上限。 |
+
+### 素材版本与跨页复用（本轮冻结 asset-b1）
+
+本轮接口合同已冻结，实现与离线整合验收待确认。前缀为 `/api/image-ppt/v1/projects/:id`。素材目录属于当前账号，可跨图片 PPT 复用，独立于项目正文；不透明字符串 `catalogRevision` 与 PPT `revision` 分开。创建素材、追加 v2、改名或改备注不修改项目修订、页面输入、采用图或候选。
+
+| 接口（相对项目路径） | 请求与结果 |
+| --- | --- |
+| `GET /assets` | 返回 `{projectId,revision,catalogRevision,assets}`。素材含 `id/title/kind/category/note/latestVersionId/versions/usages/createdAt/updatedAt`；本轮 `kind=image`，`usages` 只列本稿引用 `{pageId,pageNumber,versionId}`。 |
+| `POST /assets` | `{expectedCatalogRevision,title,kind:'image',category,note,resourceId}` 创建稳定素材及初始版本，返回完整目录。 |
+| `PATCH /assets/:assetId` | `{expectedCatalogRevision,title,category,note}` 只改管理信息，返回完整目录。 |
+| `POST /assets/:assetId/versions` | `{expectedCatalogRevision,resourceId,note?}` 追加不可变版本与资源绑定，返回完整目录；不自动换页。 |
+| `POST /assets/:assetId/impact` | `{expectedRevision,versionId,pageIds,mode:'bind'或'switch'}`；纯只读返回 `{projectId,revision,assetId,versionId,mode,pageIds,changedPageIds,pages}`。`pages` 按整稿顺序含 `pageId/pageNumber/currentVersionId/targetVersionId/status/willBeStale`，状态为 `changed/alreadyTarget/unselected/skipped`。 |
+| `POST /assets/:assetId/apply` | 请求同 impact，仅对 changed 页原子换用固定版本，返回 `{project,impact}`；`impact.revision` 为操作前基线，`project.revision` 为成功后修订。无实际变化拒绝。 |
+
+category 为 `logo/product/character/background/style/other`，默认 other，GET 素材及 POST/PATCH 持久往返；kind=image 仅为媒体类型。category 属于管理元数据，不进入 hash 或 prompt。
+
+`versions[]` 含 `id/version/resourceId/url/width/height/note/createdAt`；url 仅供当次展示，永久身份是资源 ID。页面草稿新增可选 `assetRefs:[{assetId,versionId}]`，每页同一素材一个固定版本，永不跟随 latest；旧项目无此字段仍兼容。普通整稿 PUT 可保存固定引用；单页复制带固定 pair，不带输出候选或采用图。整项目 duplicate 保留原有采用图快照语义，沿用同账号素材版本，删除源稿不破坏副本引用。
+
+pageIds 必须显式为 1–80 个不重复且全部属于该稿的页 ID。bind 向所选页添加或替换该素材；switch 只切换所选且已引用该素材的页，所选未绑定页为 skipped；未选页保持原版本或未绑定状态。客户端确认前展示四类数量及未选清单；0 实际变更禁用提交。目录写使用 expectedCatalogRevision CAS；impact/apply 核对项目修订与固定不可变目标。资源失效、32 图超限、非法/重复/跨本稿页 ID 均全请求失败，不转换为 skipped；唯一 skipped 为 switch 所选页未绑定该素材。冲突保留 dirty、当前页、多选和对话框；刷新影响预览不覆盖草稿、不清除冲突或自动重试写入。
+
+服务端按固定 pair 解析资源，与全局及单页裸资源按最终 resourceId 去重，32 张允许、33 张拒绝，不截断；预览、保存、报价和提交口径一致。图片 hash 包含固定 pair，素材名称/备注不进入 hash 或生成 prompt。willBeStale 表示该页应用后的实际过期状态，由服务端比较采用图 inputHash 决定；未选原本过期页仍可为 true，显式切回与采用图相同的原 pair 且其他输入未变时可为 false，不能由 changed 与否直接推导。资源须属于当前账号且 ready/image/尺寸有效。原有显式采用、旧输入候选禁采纳、冻结报价/收费上限/任务幂等，以及导出 allowStale 与一页一整图不变。
+
+素材 reason：409 `image_ppt_asset_catalog_conflict`、`image_ppt_revision_conflict`、`image_ppt_asset_resource_not_ready`、`image_ppt_asset_no_changes`；404 `image_ppt_asset_not_found`、`image_ppt_asset_version_not_found`；400 `image_ppt_asset_reference_invalid`、`image_ppt_reference_limit`。调用方读 reason，不解析文案。未使用目录版本也保护资源，通用写删/清理不得破坏固定版本。本轮不承诺 AI 素材生成或辅助拆解，不新增对应生成 DTO。
+
 ## 团队空间
 
 以下接口均在 `/api` 下，使用登录 Cookie。`teamId`、`membershipId`、素材 ID 只用于定位；操作权限由服务端根据当前账号及其有效成员关系决定。成员不能访问其他团队或冒用所有者，待处理邀请不授予读取权限。

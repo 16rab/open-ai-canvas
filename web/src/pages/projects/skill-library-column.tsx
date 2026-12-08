@@ -1,27 +1,15 @@
 import { useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, Input } from "antd";
 import { Search } from "lucide-react";
 
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { listSkills, type Skill } from "@/services/api/skills";
-import { useUserStore } from "@/stores/use-user-store";
+import { useAvailableSkills } from "@/hooks/use-available-skills";
+import type { Skill } from "@/services/api/skills";
 
 export type SkillChoice = Pick<Skill, "skillId" | "skillName">;
 
 export function SkillLibraryColumn({ open, selectedId, onSelect }: { open: boolean; selectedId: string; onSelect: (skill: SkillChoice) => void }) {
-    const userId = useUserStore((state) => state.user?.id);
     const [keyword, setKeyword] = useState("");
-    const search = useDebouncedValue(keyword.trim(), 250);
-    const catalog = useInfiniteQuery({
-        queryKey: ["skills", "available", userId, search],
-        queryFn: ({ pageParam, signal }) => listSkills({ scope: "available", search, page: pageParam, pageSize: 20 }, signal),
-        initialPageParam: 1,
-        getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
-        enabled: open,
-        staleTime: 30_000,
-    });
-    const skills = catalog.data?.pages.flatMap((page) => page.skills) || [];
+    const { catalog, search, skills } = useAvailableSkills(open, keyword);
     return (
         <aside>
             <Input size="small" prefix={<Search className="size-3.5" />} allowClear placeholder="搜索技能库" value={keyword} onChange={(event) => setKeyword(event.target.value)} />

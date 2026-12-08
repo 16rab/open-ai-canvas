@@ -246,6 +246,87 @@ func TestMediaRecoveryRegistrationRollbackAndRetryWithoutDownload(t *testing.T) 
 	}
 }
 
+func TestImagePPTGeneratedImageEntersAccountLibrary(t *testing.T) {
+	for _, checkpointed := range []bool{true, false} {
+		name := "direct output"
+		if checkpointed {
+			name = "recovered output"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, db := newMediaRecoveryTestService(t)
+			task := seedMediaTask(t, db, providerConfig{})
+			project, err := s.CreateImagePPTProject(task.UserID, ImagePPTDraft{Title: "测试文稿", AspectRatio: "16:9", Pages: []ImagePPTPageDraft{{ID: "page", Title: "封面"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.ProjectID = project.ID
+			task.Operation = "image_ppt_image"
+			if err := db.Save(task).Error; err != nil {
+				t.Fatal(err)
+			}
+			generation := model.ImagePPTGeneration{ID: newID(), UserID: task.UserID, ProjectID: project.ID, PageID: "page", TaskID: task.ID, Purpose: "image", InputHash: project.Pages[0].InputHash}
+			if err := db.Create(&generation).Error; err != nil {
+				t.Fatal(err)
+			}
+			var output map[string]any
+			if checkpointed {
+				temp, err := s.stageInlineMedia(mediaTestPNG(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkpoint := &mediaCheckpoint{Mode: "image", StartedAt: time.Now(), Items: []mediaCheckpointItem{{TempName: temp, MIMEType: "image/png"}}}
+				if err := s.saveMediaCheckpoint(task, checkpoint, "local_save"); err != nil {
+					t.Fatal(err)
+				}
+				output, err = s.materializeTaskMedia(context.Background(), task, providerConfig{}, checkpoint)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				resource := imagePPTOfflineImage(t, s, newID(), task.UserID)
+				if err := db.Create(&resource).Error; err != nil {
+					t.Fatal(err)
+				}
+				output = map[string]any{"images": []map[string]string{{"resourceId": resource.ID}}}
+			}
+			encoded, err := json.Marshal(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.saveTaskCompletionWithinStorageQuota(task, encoded, nil, false); err != nil {
+				t.Fatal(err)
+			}
+			project, err = s.ImagePPTProjectDetail(task.UserID, project.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			versions := project.Pages[0].Versions
+			if len(versions) != 1 || project.Pages[0].AdoptedVersionID != "" {
+				t.Fatalf("expected a single unapplied candidate, got %#v", versions)
+			}
+			asset, err := s.repo.AssetForUser(task.UserID, generationMediaAssetID(task.ID, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if asset.Kind != "image" || !strings.Contains(asset.PayloadJSON, `"storageKey":"resource:`+versions[0].ResourceID+`"`) {
+				t.Fatalf("asset failed to reuse the candidate resource: %#v", asset)
+			}
+			if _, err := s.repo.AssetForUser("another-user", asset.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+				t.Fatalf("asset readable by a different user: %v", err)
+			}
+			if err := db.Model(&model.Asset{}).Where("id = ?", asset.ID).Delete(&model.Asset{}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.ImagePPTProjectDetail(task.UserID, project.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.repo.AssetForUser(task.UserID, asset.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+				t.Fatalf("reading a project brought back a deleted library entry: %v", err)
+			}
+		})
+	}
+}
+
 func TestMediaRecoveryFencesLeasesCancellationAndManualRetries(t *testing.T) {
 	s, db := newMediaRecoveryTestService(t)
 	task := seedMediaTask(t, db, providerConfig{})

@@ -21,6 +21,7 @@ COPY web ./
 COPY backend/internal/ecommerceagent/platform_knowledge.json /app/backend/internal/ecommerceagent/platform_knowledge.json
 COPY backend/internal/app/appearance_theme_packs.json /app/backend/internal/app/appearance_theme_packs.json
 COPY backend/internal/app/agent_workspace_pages.json /app/backend/internal/app/agent_workspace_pages.json
+COPY plugin-packages/image-ppt/manifest.json /app/plugin-packages/image-ppt/manifest.json
 COPY backend/internal/app/video_model_presets.json /app/backend/internal/app/video_model_presets.json
 ARG VITE_TLDRAW_LICENSE_KEY
 ARG BUILD_VERSION

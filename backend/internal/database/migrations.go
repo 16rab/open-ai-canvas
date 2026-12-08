@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 121
+const CurrentSchemaVersion int64 = 124
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -467,6 +467,23 @@ var schemaMigrations = []migration{
 	}},
 	{version: 121, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
+	}},
+	{version: 122, name: "image_ppt_documents", checksum: "sha256:image-ppt-documents-v122-20261130", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.ImagePPTProject{}, &model.ImagePPTQuote{}, &model.ImagePPTGeneration{}, &model.ImagePPTVersion{}, &model.ImagePPTResourceRef{}, &model.ImagePPTExportSnapshot{})
+	}},
+	{version: 123, name: "image_ppt_creation_drafts", checksum: "sha256:image-ppt-creation-drafts-v123", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.ImagePPTCreationDraft{})
+	}},
+	{version: 124, name: "image_ppt_canvas_candidate_source", checksum: "sha256:image-ppt-canvas-candidate-source-v124", apply: func(tx *gorm.DB) error {
+		version := &model.ImagePPTVersion{}
+		for _, column := range []string{"SourceCanvasID", "SourceNodeID"} {
+			if !tx.Migrator().HasColumn(version, column) {
+				if err := tx.Migrator().AddColumn(version, column); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}},
 }
 

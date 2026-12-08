@@ -186,8 +186,25 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 			if err := writer.RegisterTaskOutputFromTask(completed); err != nil {
 				return err
 			}
+			if task.Operation == "image_ppt_element_image" || task.Operation == imagePPTRegionOperation {
+				return nil
+			}
 			return writer.registerRecoveredMediaAssets(completed)
 		}
+	}
+	previousRegister := register
+	var imagePPTLibraryPolicy *RuntimeResourcePolicy
+	// Checkpoint-backed media already uses the shared generator library registration above.
+	if task.Operation == "image_ppt_image" && task.MediaRecoveryJSON == "" {
+		imagePPTLibraryPolicy = &policy.Resource
+	}
+	register = func(repo *repository.Repository) error {
+		if previousRegister != nil {
+			if err := previousRegister(repo); err != nil {
+				return err
+			}
+		}
+		return s.registerImagePPTTaskOutput(repo, completed, imagePPTLibraryPolicy)
 	}
 	if err := s.repo.SaveTaskCompletionWithRegistration(&completed, expectedStatus, results, register); err != nil {
 		return err

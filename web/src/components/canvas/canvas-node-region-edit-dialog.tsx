@@ -49,6 +49,8 @@ type RegionEditorProps = {
     config: AiConfig;
     onClose: () => void;
     onConfirm: (payload: CanvasImageRegionEditPayload) => void;
+    maxRegions?: number;
+    confirmLabel?: string;
 };
 
 type DragState = { kind: "create"; pointerId: number; start: RegionPoint } | { kind: "move"; pointerId: number; index: number; origin: RegionPoint; initial: ImageEditRegion } | { kind: "resize"; pointerId: number; index: number; anchor: RegionPoint };
@@ -79,7 +81,7 @@ function focusEditorEnd(container: HTMLElement | null) {
     editable.scrollTop = editable.scrollHeight;
 }
 
-function RegionEditor({ image, config, onClose, onConfirm }: RegionEditorProps) {
+function RegionEditor({ image, config, onClose, onConfirm, maxRegions = Infinity, confirmLabel = "生成" }: RegionEditorProps) {
     const surfaceRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<HTMLDivElement>(null);
     const dragRef = useRef<DragState | null>(null);
@@ -243,6 +245,11 @@ function RegionEditor({ image, config, onClose, onConfirm }: RegionEditorProps) 
                 return;
             }
             const index = nextRegionIndex(regions);
+            if (regions.length >= maxRegions) {
+                setError(`最多框选 ${maxRegions} 处，请先删除不需要的选区。`);
+                return;
+            }
+            setError("");
             commit([...regions, { index, ...rect }], before);
             setSelected(index);
             setFocusRequest((value) => value + 1);
@@ -499,7 +506,7 @@ function RegionEditor({ image, config, onClose, onConfirm }: RegionEditorProps) 
                             />
                             <span className="rgn-footer-spacer" />
                             <Button className="rgn-submit" type="primary" shape="round" icon={<ArrowUp className="size-4" strokeWidth={2.4} />} disabled={!canSubmit} onClick={submit}>
-                                生成
+                                {confirmLabel}
                             </Button>
                         </div>
                     </footer>

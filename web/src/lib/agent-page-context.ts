@@ -72,12 +72,13 @@ export function workspaceCommandLabel(pageId: WorkspacePageId, command: string) 
     return "commands" in page && Object.hasOwn(page.commands, command) ? (page.commands as Record<string, string>)[command] : undefined;
 }
 export const AGENT_CHANNELS_CHANGED = "yingce:agent:channels-changed";
-type PageAccess = { admin: boolean; features: FeatureAvailability; referralAvailable?: boolean };
+type PageAccess = { admin: boolean; features: FeatureAvailability; referralAvailable?: boolean; imagePPTEnabled?: boolean };
 
 function workspacePageAvailable(pageId: WorkspacePageId, access: PageAccess) {
     const page = workspacePages[pageId];
     if (page.path.startsWith("/admin") && !access.admin) return false;
     if (pageId === "referral" && !access.referralAvailable) return false;
+    if ((pageId === "imagePPT" || pageId === "newImagePPT") && !access.imagePPTEnabled) return false;
     return !("feature" in page) || access.features[`${page.feature}Enabled` as keyof FeatureAvailability] === true;
 }
 
@@ -85,7 +86,7 @@ const workspacePagesByPath = new Map(Object.entries(workspacePages).map(([id, pa
 
 export function workspaceAgentPage(pathname: string, access: PageAccess) {
     const path = pathname.replace(/\/+$/u, "") || "/";
-    const pageId = workspacePagesByPath.get(path === "/create" ? "/" : path);
+    const pageId = workspacePagesByPath.get(path === "/create" ? "/" : path) ?? (/^\/image-ppt\/[^/]+$/u.test(path) ? "imagePPT" : undefined);
     if (pageId && workspacePageAvailable(pageId, access)) return { context: { kind: "workspace" as const, pageId }, label: workspacePages[pageId].title };
 }
 

@@ -69,6 +69,7 @@ export const enUS: Messages = {
             tasks: "History",
         },
         pageTitles: {
+            imagePPT: "Image PPT",
             home: "Create",
             projects: "Short dramas",
             canvas: "Canvas",

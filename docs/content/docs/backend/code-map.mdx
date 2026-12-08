@@ -9,6 +9,19 @@ description: 从产品功能快速定位主要代码入口
 
 - 工具注册：`web/src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx`；交互面板：`web/src/components/canvas/canvas-audio-stem-dialog.tsx`；画布写回、取消与会话检查：`web/src/pages/canvas/use-canvas-audio-stem.ts`。
 - 模型身份与音频编码：`web/src/lib/audio-stem/`；缓存和下载校验：`web/src/services/audio-stem-model.ts`；解码和 Worker 生命周期：`web/src/services/audio-stem.ts`；实际 Demucs WASM 推理：`web/src/services/audio-stem.worker.ts`。操作说明见 `canvas/audio-stem.mdx`。
+
+## 图片型 PPT
+
+- 正式入口：`web/src/pages/image-ppt/` 的项目库、创建页和工作台；路由 `/image-ppt`、`/image-ppt/new`、`/image-ppt/:id`，挂载在 `web/src/router.tsx` 与工作区侧栏。
+- 协议和流程：`web/src/services/api/image-ppt.ts` 使用统一 `http`；`image-ppt-generation.ts` 调用已有 `services/api/generation-task.ts` 准备受管图片/文本任务，PPT 专用报价和幂等提交不直连供应商。`use-image-ppt-editor.ts` 处理保存冲突、候选采纳、串行批次及状态恢复。
+- 页面编排：`web/src/services/image-ppt-editor.ts` 定义插入、仅内容复制、最终页位移动、删除后当前页回落、筛选与选择及预检身份；`web/src/pages/image-ppt/` 接入编辑/整稿网格与交互，保存继续使用完整草稿和修订保护。
+- 图片导出：`web/src/services/image-ppt-export.ts` 按固定 manifest 鉴权读取并解码资源，使用现有 `fflate` 制作一页一张整图的 PPTX；失败不跳页。`POST /export-preflight` 聚合阻断项与审阅提醒，最终 manifest 重验范围、修订和可选采用身份。
+- 后端：`backend/internal/handler/image_ppt_routes.go` → `service/aliases_image_ppt.go` → `app/image_ppt.go` / `image_ppt_generation.go` / `image_ppt_preflight.go` / `image_ppt_types.go` → `repository/image_ppt.go`。PPT 只持有通用任务关联，执行复用原有队列、模型路由、Worker、计费和资源落盘。
+- 数据：`backend/internal/model/models_image_ppt.go`，Schema 122 登记六张项目、报价、生成、版本、引用和导出快照表，123 增加创建草稿表，124 增加精修画布候选来源字段。资源删除、管理员删除与孤儿清理保护接入已有 repository/app 入口。
+- 素材版本：本轮 asset-b1 复用 `backend/internal/model/models_project.go` 的 Asset/AssetVersion/AssetRepresentation 与现有 Resource，零 schema 变更。实际入口为 `backend/internal/handler/image_ppt_assets.go`，由 `image_ppt_routes.go` 注册；DTO、目录与固定引用分别在 `app/image_ppt_assets_types.go`、`app/image_ppt_assets.go`、`app/image_ppt_asset_refs.go`，仓储为 `repository/image_ppt_assets.go`。账号级目录 CAS 与项目修订独立，页面固定 assetRefs，不复用强绑短剧的 ProjectAssetLink 入口；通用素材替换、写删和归档清理同步保护受管素材。前端入口为 `web/src/pages/image-ppt/asset-workspace.tsx`，固定资源解析与影响核对在 `web/src/services/image-ppt-assets.ts`。asset-b1 后端 21 文件于 2026-12-01 18:30:01 +08:00 冻结，产品独立复算摘要并完成跨端离线整合验收（PASS）；隔离 SQLite 与纯逻辑回归、typecheck/build 通过，真实浏览器/并发/生成链路仍待实测。canonical payload 与 generic 同步兼容在 `app/image_ppt_assets.go` / `app/image_ppt_asset_guards_test.go`，Link 三实际 ID 的事务前拒绝及普通正例在 `repository/repository_projects.go` / `repository/image_ppt_assets_test.go`。本轮未部署。
+- 阶段流程与布局：`web/src/services/image-ppt-workflow.ts` 只读派生六阶段说明及本地状态，`web/src/pages/image-ppt/workbench-page.tsx` 组织输入/大纲/可选素材/页面/审片/导出；`deck-workspace.tsx` 复用同一份当前页、选择、筛选和编辑器，收窄前保留焦点。`image-ppt.css` 以实际主区容器 760/1120px 切换列数，并限制弹窗正文滚动。阶段二最终 19 文件聚合摘要为 `6673028b7747ab42c5a9bd288777dbe934206cfea9a6f44f1f8404bdb0dfc49b`，产品/设计独立核对及静态整合 PASS；作者最终纯逻辑 35 项/222 断言、typecheck/build/格式检查通过。该阶段未变更后端或 schema，也未部署；浏览器验证及非阻断字号 token 收敛见待测试。
+- 实施边界：`docs/plans/image-ppt-implementation.md`；合同见[HTTP API](/docs/backend/http-api#图片型-ppt)和[数据库](/docs/backend/backend-database#图片型-ppt)，尚未执行的真实链路检查见[待测试](/docs/progress/pending-test#图片型-ppt)。
+
 ## 团队空间
 
 - `web/src/router.tsx` 为个人和团队挂载相同的 `pages/canvas`、`pages/create`、`pages/assets`；`lib/workspace-routes.ts` 选择 API 前缀，`lib/user-scope.ts` 隔离本地缓存。`pages/teams` 只负责空间、成员、邀请和钱包。

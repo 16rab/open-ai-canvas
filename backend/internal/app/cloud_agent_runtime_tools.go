@@ -699,7 +699,7 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			}
 		case binding.Handler.PageWrite != nil:
 			if toolPolicy.RequiresWorkspace || toolPolicy.RequiresWorkspaceAdmin {
-				toolErr = authorizeAgentWorkspaceSource(repo, run.UserID, state.Request)
+				toolErr = authorizeAgentWorkspaceSource(repo, run.UserID, state.Request, s)
 			}
 			if toolErr == nil {
 				result, toolErr = binding.Handler.PageWrite(repo, run.UserID, state.Request.PageContext, call, s)

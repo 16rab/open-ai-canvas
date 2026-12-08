@@ -16,7 +16,7 @@ export function WorkspacePage({ children, className, grid = false, fluid = false
     );
 }
 
-export function PageHeader({ title, description, meta, actions }: { title: string; description?: string; meta?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, description, meta, actions, center }: { title: string; description?: string; meta?: ReactNode; actions?: ReactNode; center?: ReactNode }) {
     return (
         <header className="app-page-header flex min-h-14 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
@@ -28,6 +28,7 @@ export function PageHeader({ title, description, meta, actions }: { title: strin
                     {description ? <p className="mt-1 text-xs leading-5 text-foreground/58">{description}</p> : null}
                 </div>
             </div>
+            {center}
             {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </header>
     );

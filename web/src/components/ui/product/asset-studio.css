@@ -1,0 +1,148 @@
+/* Asset library layout for the image PPT workbench. */
+.asset-studio-layout {
+    --asset-studio-line: color-mix(in oklab, var(--foreground) 9%, transparent);
+    --asset-studio-line-strong: color-mix(in oklab, var(--foreground) 16%, transparent);
+    --asset-studio-panel: color-mix(in oklab, var(--surface) 72%, var(--background));
+    --asset-studio-sunken: color-mix(in oklab, var(--foreground) 3%, var(--background));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    min-width: 0;
+    min-height: 0;
+}
+.asset-studio-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+.asset-studio-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 56px;
+    padding: var(--space-2) var(--space-5);
+    border-bottom: 1px solid var(--asset-studio-line);
+}
+.asset-studio-gallery {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-4) var(--space-5) var(--space-7);
+}
+.asset-studio-side {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-4);
+    border-inline-start: 1px solid var(--asset-studio-line);
+    background: var(--asset-studio-sunken);
+}
+.asset-studio-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+    align-content: start;
+    gap: var(--space-2);
+}
+.asset-studio-grid.is-square {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+}
+.asset-studio-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--asset-studio-line);
+    border-radius: var(--radius-lg);
+    background: var(--asset-studio-panel);
+    text-align: start;
+    transition:
+        border-color 150ms,
+        box-shadow 150ms;
+}
+.asset-studio-card:hover {
+    border-color: var(--asset-studio-line-strong);
+}
+.asset-studio-card[aria-pressed="true"] {
+    border-color: var(--workspace-accent);
+    box-shadow: 0 0 0 3px var(--workspace-accent-soft);
+}
+.asset-studio-card-media {
+    position: relative;
+    aspect-ratio: var(--asset-studio-ratio, 3 / 4);
+    overflow: hidden;
+    background: var(--asset-studio-sunken);
+}
+:is(.asset-studio-card-media, .asset-studio-hero) > .cached-resource-image-shell {
+    position: absolute;
+    inset: 0;
+    grid-template-rows: minmax(0, 1fr);
+}
+:is(.asset-studio-card-media, .asset-studio-hero) img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+.asset-studio-card-body {
+    display: block;
+    padding: var(--space-2);
+}
+.asset-studio-card-body strong,
+.asset-studio-card-body span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.asset-studio-card-body strong {
+    font-size: var(--fs-label);
+    font-weight: 600;
+}
+.asset-studio-card-body span {
+    margin-top: 1px;
+    font-size: var(--fs-micro);
+    color: var(--text-secondary);
+}
+.asset-studio-hero {
+    position: relative;
+    width: 100%;
+    max-height: 420px;
+    aspect-ratio: var(--asset-studio-ratio, 3 / 4);
+    margin: 0 auto;
+    overflow: hidden;
+    border: 1px solid var(--asset-studio-line);
+    border-radius: var(--radius-xl);
+    background: var(--background);
+}
+.asset-studio-inspector {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-4);
+}
+.asset-studio-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+}
+.asset-studio-wide {
+    grid-column: 1 / -1;
+}
+@media (max-width: 1024px) {
+    .asset-studio-layout {
+        grid-template-columns: minmax(0, 1fr) 320px;
+    }
+}
+@media (max-width: 720px) {
+    .asset-studio-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .asset-studio-side {
+        border-inline-start: 0;
+        border-block-start: 1px solid var(--asset-studio-line);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .asset-studio-card {
+        transition: none;
+    }
+}

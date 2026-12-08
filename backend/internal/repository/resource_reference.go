@@ -148,6 +148,11 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		return snapshot, err
 	}
 	snapshot.Direct = append(snapshot.Direct, history...)
+	pptReferences, err := r.ImagePPTResourceReferences(userID, resourceIDs)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Direct = append(snapshot.Direct, pptReferences...)
 	var links []model.CreationConversationResource
 	if err := r.db.Where("user_id = ? AND resource_id IN ?", userID, resourceIDs).Find(&links).Error; err != nil {
 		return snapshot, err
@@ -531,6 +536,11 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 		if len(assetIDs) == 0 || len(ownedAssets) != len(assetIDs) {
 			return gorm.ErrRecordNotFound
 		}
+		for _, asset := range ownedAssets {
+			if IsImagePPTAssetID(asset.ID) {
+				return ErrImagePPTAssetManaged
+			}
+		}
 		retained, err := New(tx).OfficialRecommendationResourceIDs()
 		if err != nil {
 			return err
@@ -557,6 +567,16 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 			}
 		} else if err := New(tx).RequireNoCanvasHistoryReferences(resourceIDs); err != nil {
 			// 受保护删除不得让任何画布历史快照失效。
+			return err
+		}
+		// Serialize with PPT reference attachment before either purge or protected deletion.
+		if len(resourceIDs) > 0 && r.Dialect() == "postgres" {
+			var resources []model.Resource
+			if err := tx.Select("id").Where("id IN ?", resourceIDs).Order("id").Clauses(clause.Locking{Strength: "UPDATE"}).Find(&resources).Error; err != nil {
+				return err
+			}
+		}
+		if err := New(tx).RequireNoImagePPTResourceReferences(resourceIDs); err != nil {
 			return err
 		}
 		versionIDs := tx.Model(&model.AssetVersion{}).Select("id").Where("asset_id IN ?", assetIDs)

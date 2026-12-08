@@ -113,6 +113,7 @@ func TestMigrationDependencyOrder(t *testing.T) {
 		{"mcp_connections", "mcp_connection_grants"},
 		{"users", "mcp_storage_usages"},
 		{"users", "agent_storage_usages"},
+		{"resources", "image_ppt_resource_refs"},
 	} {
 		parent, parentFound := positions[dependency[0]]
 		child, childFound := positions[dependency[1]]

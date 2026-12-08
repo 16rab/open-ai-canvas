@@ -18,7 +18,10 @@ import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sy
 import { canvasAssetHandoffIds } from "@/lib/canvas/canvas-asset-handoff";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
+import { imagePPTApi, imagePPTError } from "@/services/api/image-ppt";
+import { imagePPTCanvasPageSource, imagePPTRefineCanvasId, imagePPTSourceNodeId, prepareImagePPTCanvasNode } from "@/services/image-ppt-canvas";
+import { CanvasPPTSidebar } from "./canvas-ppt-sidebar";
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
@@ -259,6 +262,18 @@ function CanvasViewportPage() {
     const params = useParams<{ id: string }>();
     const [searchParams, setSearchParams] = useSearchParams();
     const projectId = params.id || "";
+    const pptId = searchParams.get("ppt") || (projectId.startsWith("ppt-") ? projectId.slice(4) : "");
+    const pptCanvas = !workspaceTeamId && Boolean(pptId) && imagePPTRefineCanvasId(pptId) === projectId;
+    const pptPageId = searchParams.get("pptPage") || "";
+    const pptBaseId = searchParams.get("pptBase") || "";
+    const pptFocusId = searchParams.get("pptFocus") || "";
+    const pptProject = useQuery({ queryKey: ["image-ppt-canvas", pptId, getActiveUserScope()], queryFn: ({ signal }) => imagePPTApi.get(pptId, signal), enabled: pptCanvas });
+    const pptPage = pptProject.data?.pages.find((page) => page.id === pptPageId);
+    const pptSource = pptPage && imagePPTCanvasPageSource(pptPage);
+    const [openingPPTPage, setOpeningPPTPage] = useState(false);
+    const pptPageLock = useRef(false);
+    const pptFocused = useRef("");
+    const [sendingPPT, setSendingPPT] = useState(false);
     const canvasStorageScope = getActiveUserScope();
     const containerRef = useRef<HTMLDivElement>(null);
     const didInitialCenterRef = useRef(false);
@@ -1810,7 +1825,8 @@ function CanvasViewportPage() {
         openTextEditor: openTextNodeEditor,
     });
 
-    const shortDramaGuide = shortDramaEnabled && !currentProject?.projectId && shortDramaProgress.active ? { progress: shortDramaProgress, collapsed: shortDramaGuideCollapsed, onToggle: () => setShortDramaGuideCollapsed((value) => !value) } : undefined;
+    const shortDramaGuide =
+        shortDramaEnabled && !pptCanvas && !currentProject?.projectId && shortDramaProgress.active ? { progress: shortDramaProgress, collapsed: shortDramaGuideCollapsed, onToggle: () => setShortDramaGuideCollapsed((value) => !value) } : undefined;
 
     const clearCanvas = useCallback(() => {
         const drawingIds = nodesRef.current.flatMap((node) => (node.type === CanvasNodeType.Drawing && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
@@ -2713,6 +2729,7 @@ function CanvasViewportPage() {
     // 短剧精修画布：左侧换成短剧侧栏，不再显示通用工作区轨道（主页/节点/素材库/任务/历史），底部工具条收紧。
     // 关联的不是短剧（404）时 loadFailed 为真，回到普通画布。
     const dramaCanvas = Boolean(drama.dramaId) && !drama.loadFailed;
+    const refinementCanvas = dramaCanvas || pptCanvas;
     const dramaFirstEpisode = drama.summary?.episodes.find((episode) => episode.stats.segments > 0);
     const emptyCanvasState =
         emptyStateKind === "freeform" ? (
@@ -2822,6 +2839,99 @@ function CanvasViewportPage() {
         setSelectedConnectionId(null);
         setContextMenu(null);
         fitCanvasSelection();
+    };
+    useEffect(() => {
+        if (!pptCanvas || !projectLoaded || !pptFocusId || pptFocused.current === pptFocusId) return;
+        const expectedResource = searchParams.get("pptResource");
+        const source = nodes.find((node) => node.id === pptFocusId);
+        if (!source && !expectedResource) return;
+        pptFocused.current = pptFocusId;
+        if (!source || (expectedResource && resourceIdFromStorageKey(source.metadata?.storageKey) !== expectedResource)) {
+            void message.warning("来源节点已删除或换图，PPT 中保存的候选仍可使用。");
+            return;
+        }
+        dramaFocusRef.current([pptFocusId]);
+    }, [pptCanvas, pptFocusId, projectLoaded, nodes, searchParams, message]);
+    const openPPTPage = async (pageId: string) => {
+        if (pptPageLock.current || sendingPPT) return;
+        pptPageLock.current = true;
+        setOpeningPPTPage(true);
+        const session = captureUserSession();
+        try {
+            const refreshed = await pptProject.refetch({ throwOnError: true });
+            const page = refreshed.data?.pages.find((item) => item.id === pageId);
+            if (!page) throw new Error("该页面已不存在，请刷新文稿。");
+            const base = imagePPTCanvasPageSource(page);
+            const node = base ? await prepareImagePPTCanvasNode(pptId, page, nodesRef.current, session.signal) : undefined;
+            assertCurrentUserSession(session);
+            if (node && !nodesRef.current.some((item) => item.id === node.id)) {
+                setNodes((current) => (current.some((item) => item.id === node.id) ? current : [...current, node]));
+                if (!(await saveCanvasProject())) void message.warning("原图已放入画布，云端同步尚未完成。");
+            }
+            assertCurrentUserSession(session);
+            pptFocused.current = node?.id || "";
+            if (!node) {
+                const selection = new Set<string>();
+                selectedNodeIdsRef.current = selection;
+                setSelectedNodeIds(selection);
+                setSelectedConnectionId(null);
+                setContextMenu(null);
+            }
+            setSearchParams(
+                (current) => {
+                    const next = new URLSearchParams(current);
+                    next.set("pptPage", pageId);
+                    if (base && node) {
+                        next.set("pptBase", base.id);
+                        next.set("pptFocus", node.id);
+                    } else {
+                        next.delete("pptBase");
+                        next.delete("pptFocus");
+                    }
+                    return next;
+                },
+                { replace: true },
+            );
+            if (node) dramaFocusRef.current([node.id]);
+        } catch (error) {
+            if (!session.signal.aborted) void message.error(imagePPTError(error));
+        } finally {
+            pptPageLock.current = false;
+            if (!session.signal.aborted) setOpeningPPTPage(false);
+        }
+    };
+    const returnToPPT = (versionId?: string) => navigate(`/image-ppt/${encodeURIComponent(pptId)}`, { state: { pageId: pptPageId, versionId } });
+    const pptSourceChanged = Boolean(pptBaseId && pptProject.data && pptSource?.id !== pptBaseId);
+    const pptOriginalNodeId = pptSource ? imagePPTSourceNodeId(pptSource.id) : "";
+    const pptPublishLock = useRef(false);
+    const sendCandidateToPPT = async (nodeId: string, resourceId: string, page: NonNullable<typeof pptPage>, revision: number) => {
+        if (!pptCanvas || !resourceId || pptPublishLock.current || pptPageLock.current) return;
+        pptPublishLock.current = true;
+        const session = captureUserSession();
+        setSendingPPT(true);
+        try {
+            if (!(await saveCanvasProject())) throw new Error("画布尚未同步到服务端，请重试。");
+            assertCurrentUserSession(session);
+            const result = await imagePPTApi.canvasCandidate(pptId, page.id, { expectedRevision: revision, expectedInputHash: page.inputHash, canvasId: projectId, nodeId, resourceId }, session.signal);
+            assertCurrentUserSession(session);
+            void message.success("已存为 PPT 候选，未替换原图。");
+            navigate(`/image-ppt/${encodeURIComponent(pptId)}`, { state: { pageId: page.id, versionId: result.versionId } });
+        } catch (error) {
+            if (!session.signal.aborted) {
+                void pptProject.refetch();
+                void message.error(imagePPTError(error));
+            }
+        } finally {
+            pptPublishLock.current = false;
+            if (!session.signal.aborted) setSendingPPT(false);
+        }
+    };
+    const confirmPPTCandidate = (node: CanvasNodeData) => {
+        const resourceId = resourceIdFromStorageKey(node.metadata?.storageKey);
+        const project = pptProject.data;
+        const page = pptPage;
+        if (!resourceId || !project || !page || pptSourceChanged || resourceId === pptSource?.resourceId) return;
+        modal.confirm({ title: `存为「${page.title}」的候选？`, content: "保存后返回对应文稿页，不会自动采用。", okText: "保存候选", cancelText: "取消", onOk: () => sendCandidateToPPT(node.id, resourceId, page, project.revision) });
     };
     const createDramaFromStoryboard = useCallback(
         (node: CanvasNodeData) => {
@@ -3016,12 +3126,12 @@ function CanvasViewportPage() {
             </a>
             <main
                 id="canvas-main"
-                data-project-sidebar={!focusMode && drama.summary ? "" : undefined}
+                data-project-sidebar={!focusMode && (drama.summary || pptCanvas) ? "" : undefined}
                 tabIndex={-1}
-                className={`relative flex h-full min-h-0 overflow-clip outline-none ${!focusMode && !dramaCanvas ? `canvas-main-with-workspace ${workspaceOpen ? "canvas-workspace-expanded" : ""}` : ""}`}
+                className={`relative flex h-full min-h-0 overflow-clip outline-none ${!focusMode && !refinementCanvas ? `canvas-main-with-workspace ${workspaceOpen ? "canvas-workspace-expanded" : ""}` : ""}`}
                 style={{ background: resolvedCanvasAppearance.background, color: theme.node.text }}
             >
-                {!focusMode && !dramaCanvas ? (
+                {!focusMode && !refinementCanvas ? (
                     <CanvasWorkspacePanel
                         key={projectId}
                         heading={projectHeading}
@@ -3062,12 +3172,48 @@ function CanvasViewportPage() {
                         onProjectFinal={drama.projectFinal}
                     />
                 ) : null}
+                {!focusMode && pptCanvas && (
+                    <CanvasPPTSidebar
+                        project={pptProject.data}
+                        pageId={pptPageId}
+                        busy={openingPPTPage || sendingPPT}
+                        error={pptProject.isError}
+                        onRetry={() => void pptProject.refetch()}
+                        onSelect={(id) => void openPPTPage(id)}
+                        onBack={() => returnToPPT()}
+                    />
+                )}
                 <CanvasOverlayLayerProvider>
                     <div className="canvas-editor-shell relative flex min-w-0 flex-1" data-previs-open={previsNodeId && activePrevisScene ? "" : undefined}>
                         <section data-canvas-editor className="relative min-w-0 flex-1 flex flex-col min-h-0 overflow-clip">
                             {!focusMode ? (
                                 <CanvasTopBar
-                                    projectHeading={dramaCanvas ? projectHeading : undefined}
+                                    projectHeading={
+                                        pptCanvas ? (
+                                            <div className="pointer-events-auto col-start-1 row-start-1 flex min-w-0 flex-wrap gap-1">
+                                                <Button size="small" onClick={() => returnToPPT()}>
+                                                    返回 PPT
+                                                </Button>
+                                                {pptSourceChanged && (
+                                                    <Button size="small" loading={openingPPTPage} onClick={() => void openPPTPage(pptPageId)}>
+                                                        同步采用图
+                                                    </Button>
+                                                )}
+                                                {pptPage && (
+                                                    <Button
+                                                        size="small"
+                                                        loading={sendingPPT}
+                                                        disabled={openingPPTPage || pptSourceChanged || selectionImages.length !== 1 || !resourceIdFromStorageKey(selectionImages[0]?.metadata?.storageKey) || selectionImages[0]?.id === pptOriginalNodeId}
+                                                        onClick={() => confirmPPTCandidate(selectionImages[0])}
+                                                    >
+                                                        存为 PPT 候选
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        ) : dramaCanvas ? (
+                                            projectHeading
+                                        ) : undefined
+                                    }
                                     view={canvasView}
                                     onViewChange={changeCanvasView}
                                     onImportLibTV={() => setLibTVImportOpen(true)}
@@ -3296,7 +3442,7 @@ function CanvasViewportPage() {
                                             }}
                                             onOpenProjectCharacters={() => openCharacterLibrary()}
                                             onOpenPoseLibrary={() => openPoseLibrary()}
-                                            compact={dramaCanvas}
+                                            compact={refinementCanvas}
                                         />
                                     ) : null}
                                 </div>
@@ -3624,6 +3770,7 @@ function CanvasViewportPage() {
                                 onToggleFrame={(node) => handleFrameToggle(node.id)}
                                 onSpreadSelection={spreadSelectedNodes}
                                 onCopySelection={copySelectedNodes}
+                                onPublishToPPT={pptCanvas && pptPage && !sendingPPT && !openingPPTPage ? confirmPPTCandidate : undefined}
                                 onDeleteSelection={() => deleteNodes(selectedNodeIds)}
                                 onSendToAgent={() => sendSelectionToAgent(contextMenu?.type === "node" && selectedNodeIds.size <= 1 ? contextMenu.nodeId : undefined)}
                                 downloadableSelectionCount={contextMenu && selectedNodeIds.size > 1 ? nodes.filter((node) => selectedNodeIds.has(node.id) && canDownloadCanvasNodeMedia(node)).length : 0}

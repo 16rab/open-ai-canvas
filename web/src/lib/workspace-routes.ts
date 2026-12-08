@@ -10,6 +10,10 @@ export function workspacePagePath(pathname: string) {
     return pathname.replace(/^\/teams\/[^/]+(?=\/|$)/, "") || "/";
 }
 
+export function isImagePPTEditorPath(pathname: string) {
+    return /^\/image-ppt\/[^/]+\/?$/.test(workspacePagePath(pathname));
+}
+
 export function workspaceApiPath(path: string, teamId = workspaceTeamId, method = "get") {
     if (!teamId || /^\/(?:teams|team-invitations|auth|site-traffic|diagnostics)(?:\/|$)/.test(path)) return path;
     if (method.toLowerCase() === "get" && /^\/(?:features|(?:public\/)?appearance|model-catalog|channels\/system|announcements|settings\/prompt-templates|plugins(?:\/catalog|\/status)?|workbench\/tools)(?:\?|$)/.test(path)) return path;

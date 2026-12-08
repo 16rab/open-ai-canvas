@@ -183,7 +183,23 @@ func (r *Repository) ClaimFailedResourceUpload(userID string, id string) (bool, 
 }
 
 func (r *Repository) DeleteResource(userID string, id string) error {
-	return r.db.Delete(&model.Resource{}, "id = ? AND user_id = ?", id, userID).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var resources []model.Resource
+		query := tx.Where("id = ? AND user_id = ?", id, userID)
+		if tx.Dialector.Name() == "postgres" {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := query.Find(&resources).Error; err != nil {
+			return err
+		}
+		if len(resources) == 0 {
+			return nil
+		}
+		if err := New(tx).RequireNoImagePPTResourceReferences([]string{id}); err != nil {
+			return err
+		}
+		return tx.Delete(&model.Resource{}, "id = ? AND user_id = ?", id, userID).Error
+	})
 }
 
 func (r *Repository) Resource(id string) (*model.Resource, error) {
@@ -195,8 +211,21 @@ func (r *Repository) Resource(id string) (*model.Resource, error) {
 }
 
 func (r *Repository) ResourceForUser(userID string, id string) (*model.Resource, error) {
+	return r.resourceForUser(userID, id, false)
+}
+
+// ResourceForUserForUpdate holds the resource stable within a write transaction.
+func (r *Repository) ResourceForUserForUpdate(userID, id string) (*model.Resource, error) {
+	return r.resourceForUser(userID, id, true)
+}
+
+func (r *Repository) resourceForUser(userID, id string, lock bool) (*model.Resource, error) {
 	var resource model.Resource
-	if err := r.db.First(&resource, "id = ? AND user_id = ?", id, userID).Error; err != nil {
+	query := r.db.Where("id = ? AND user_id = ?", id, userID)
+	if lock && r.Dialect() == "postgres" {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	if err := query.First(&resource).Error; err != nil {
 		return nil, err
 	}
 	return &resource, nil

@@ -21,9 +21,7 @@ func TestOfficialProtocolPackagesAreSelfContainedDeclarativePlugins(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) < 70 {
-		t.Fatalf("official protocol packages = %d, want at least 70", len(paths))
-	}
+	protocolCount := 0
 	providerOwners := map[string]string{}
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
@@ -34,11 +32,20 @@ func TestOfficialProtocolPackagesAreSelfContainedDeclarativePlugins(t *testing.T
 		if err != nil {
 			t.Fatalf("parse %s: %v", filepath.Base(path), err)
 		}
+		if filepath.Base(path) == "image-ppt.yingce-plugin" {
+			// This official application is covered by TestImagePPTPluginLifecycleRoutes.
+			// Parse its archive above, but do not apply the request protocol contract.
+			if pkg.Manifest.Metadata.ID != "image-ppt" || pkg.Manifest.Runtime.Backend != "trusted-backend" || len(pkg.Manifest.Contributes.Providers) != 0 || len(pkg.Manifest.Contributes.PaymentProviders) != 0 {
+				t.Fatal("image-ppt.yingce-plugin must be the trusted Image PPT application, not a provider package")
+			}
+			continue
+		}
 		if len(pkg.Manifest.Contributes.PaymentProviders) > 0 {
 			// Payment packages use the yingce.payment/v1 executable ABI rather than
 			// the declarative AI provider contract covered by this catalog test.
 			continue
 		}
+		protocolCount++
 		if pkg.Manifest.APIVersion != "yingce.plugin/v2" {
 			t.Fatalf("%s apiVersion = %q", filepath.Base(path), pkg.Manifest.APIVersion)
 		}
@@ -83,6 +90,9 @@ func TestOfficialProtocolPackagesAreSelfContainedDeclarativePlugins(t *testing.T
 				}
 			}
 		}
+	}
+	if protocolCount < 70 {
+		t.Fatalf("official protocol packages = %d, want at least 70", protocolCount)
 	}
 }
 

@@ -96,6 +96,7 @@ type CanvasNodeContextMenuProps = {
     onDownloadSelection?: () => void;
     /** 关联短剧的精修画布：把图片或视频采用到短剧。 */
     onAdoptToDrama?: () => void;
+    onPublishToPPT?: () => void;
     /** 分镜脚本节点：交给短剧自动制作。 */
     onCreateDramaFromStoryboard?: () => void;
 };
@@ -144,6 +145,7 @@ export function CanvasNodeContextMenu({
     downloadableSelectionCount = 0,
     onDownloadSelection,
     onAdoptToDrama,
+    onPublishToPPT,
     onCreateDramaFromStoryboard,
 }: CanvasNodeContextMenuProps) {
     const theme = canvasThemes[useActiveTheme()];
@@ -318,6 +320,7 @@ export function CanvasNodeContextMenu({
                                     <MenuHeader title={isImage ? "图片" : "视频"} description={node?.title || nodeTypeLabel(node)} />
                                     <MenuSection label="查看与归档" />
                                     <MenuButton icon={<Maximize2 />} label="进入全景预览" disabled={!canOpenPreview} onClick={() => runAction(onViewMedia)} />
+                                    {isImage && onPublishToPPT ? <MenuButton icon={<CircleCheckBig />} label="存为 PPT 候选" disabled={!hasNodeContent} onClick={() => runAction(onPublishToPPT)} /> : null}
                                     {onAdoptToDrama ? <MenuButton icon={<CircleCheckBig />} label="采用到短剧" detail={isImage ? "设为设定参考图" : "设为剧情段视频"} disabled={!hasNodeContent} onClick={() => runAction(onAdoptToDrama)} /> : null}
                                     {versionMenuButton}
                                     <MenuButton icon={<Tags />} label="设置资产分类" chevron onClick={() => setCategoryOpen(true)} />

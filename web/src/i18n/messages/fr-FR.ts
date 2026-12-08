@@ -70,6 +70,7 @@ export const frFR: Messages = {
             tasks: "Hist.",
         },
         pageTitles: {
+            imagePPT: "PPT en images",
             home: "Créer",
             projects: "Courts métrages",
             canvas: "Canevas libre",

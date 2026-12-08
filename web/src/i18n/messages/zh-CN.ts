@@ -71,6 +71,7 @@ export const zhCN = {
             tasks: "历史",
         },
         pageTitles: {
+            imagePPT: "图片 PPT",
             home: "创作",
             projects: "短剧制作",
             canvas: "自由画布",

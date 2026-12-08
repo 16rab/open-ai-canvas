@@ -44,6 +44,9 @@ func (r *Repository) AssetsForUserIDs(userID string, ids []string) ([]model.Asse
 }
 
 func (r *Repository) UpsertAsset(asset *model.Asset) error {
+	if IsImagePPTAssetID(asset.ID) {
+		return ErrImagePPTAssetManaged
+	}
 	result := r.db.Model(&model.Asset{}).
 		Where("id = ? AND user_id = ?", asset.ID, asset.UserID).
 		Updates(map[string]any{"folder_id": asset.FolderID, "kind": asset.Kind, "category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "title": asset.Title, "payload_json": asset.PayloadJSON, "updated_at": asset.UpdatedAt})
@@ -63,6 +66,7 @@ func (r *Repository) FindExpiredArchivedAssets(cutoff time.Time, limit int) ([]m
 		limit = 100
 	}
 	err := r.db.Where("status = ? AND updated_at <= ? AND user_id NOT LIKE ?", model.AssetVersionStatusArchived, cutoff, model.TeamContentKey("%")).
+		Where("id NOT LIKE ?", ImagePPTAssetIDPrefix+"%").
 		Order("updated_at asc, id asc").
 		Limit(limit).
 		Find(&assets).Error
@@ -71,13 +75,23 @@ func (r *Repository) FindExpiredArchivedAssets(cutoff time.Time, limit int) ([]m
 
 func (r *Repository) ReplaceAssets(userID string, assets []model.Asset) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&model.Asset{}, "user_id = ?", userID).Error; err != nil {
+		merged, err := New(tx).MergeImagePPTManagedAssets(userID, assets)
+		if err != nil {
 			return err
 		}
-		if len(assets) == 0 {
+		ordinary := make([]model.Asset, 0, len(merged))
+		for _, asset := range merged {
+			if !IsImagePPTAssetID(asset.ID) {
+				ordinary = append(ordinary, asset)
+			}
+		}
+		if err := tx.Where("user_id = ? AND id NOT LIKE ?", userID, ImagePPTAssetIDPrefix+"%").Delete(&model.Asset{}).Error; err != nil {
+			return err
+		}
+		if len(ordinary) == 0 {
 			return nil
 		}
-		return tx.Create(&assets).Error
+		return tx.Create(&ordinary).Error
 	})
 }
 

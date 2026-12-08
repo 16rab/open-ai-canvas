@@ -247,6 +247,10 @@ func (s *Service) UpdateUserOSSSetting(actor *model.User, req OSSSettingRequest)
 }
 
 func (s *Service) readOSSSetting() (*model.SystemSetting, ossSettingValue, error) {
+	return s.readOSSSettingWithMigration(true)
+}
+
+func (s *Service) readOSSSettingWithMigration(migrate bool) (*model.SystemSetting, ossSettingValue, error) {
 	setting, err := s.repo.SystemSetting(ossSettingKey)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, normalizeOSSSetting(defaultOSSSetting()), nil
@@ -264,7 +268,7 @@ func (s *Service) readOSSSetting() (*model.SystemSetting, ossSettingValue, error
 	if err != nil {
 		return nil, ossSettingValue{}, err
 	}
-	if needsMigration {
+	if migrate && needsMigration {
 		migrated, err := s.encryptOSSSettingSecrets(value)
 		if err != nil {
 			return nil, ossSettingValue{}, err
@@ -397,7 +401,8 @@ func (s *Service) decryptSettingSecret(value string) (string, error) {
 	if err != nil {
 		return "", errors.New("OSS 密钥密文格式无效")
 	}
-	key, err := s.settingsEncryptionKey()
+	// Decryption must never create a new key: it cannot decrypt existing ciphertext.
+	key, err := readExistingSettingsKey(filepath.Join(s.dataDir, ".settings-key"))
 	if err != nil {
 		return "", err
 	}

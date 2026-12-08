@@ -14,7 +14,7 @@ import { GenerationSuccessNotifier } from "@/components/layout/generation-succes
 import { useWorkspaceDocumentTitle } from "@/hooks/use-workspace-document-title";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
-import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
+import { isImagePPTEditorPath, isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 
 const WorkspaceCommandPalette = lazy(() => import("@/components/layout/workspace-command-palette").then((module) => ({ default: module.WorkspaceCommandPalette })));
 
@@ -158,7 +158,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             <WorkspaceWalletHost />
             <WorkspaceStorageLimitNotice />
             <GenerationSuccessNotifier />
-            <ModelSetupGuide hidden={episodeCut || pathname === "/login" || pathname === "/register" || pathname.startsWith("/admin") || pathname.startsWith("/teams")} />
+            <ModelSetupGuide hidden={episodeCut || isImagePPTEditorPath(pathname) || pathname === "/login" || pathname === "/register" || pathname.startsWith("/admin") || pathname.startsWith("/teams")} />
         </>
     );
 }

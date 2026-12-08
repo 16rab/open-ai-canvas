@@ -90,4 +90,5 @@ const (
 	SkillPackageUploadMaxBytes         = app.SkillPackageUploadMaxBytes
 	SkillPackageEditMaxBytes           = app.SkillPackageEditMaxBytes
 	WorkflowPluginRunningHub           = app.WorkflowPluginRunningHub
+	PluginImagePPT                     = app.PluginImagePPT
 )

@@ -19,6 +19,20 @@ func (s *Service) mediaTaskProject(task *model.Task) (string, error) {
 	if id == "" {
 		return "", nil
 	}
+	if task.Type == "canvas_image" && (task.Operation == "image_ppt_image" || task.Operation == "image_ppt_element_image" || task.Operation == imagePPTRegionOperation) {
+		generation, err := s.repo.ImagePPTGenerationForTask(task.UserID, task.ID)
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && (generation.ProjectID != id || task.Operation != "image_ppt_"+generation.Purpose)) {
+			return "", NotFound("任务所属演示文稿已不存在")
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, err := s.repo.ImagePPTProject(task.UserID, id); err != nil {
+			return "", imagePPTMapError(err)
+		}
+		// Image PPT has no canvas project asset folder. Use the account library.
+		return "", nil
+	}
 	canvas, err := s.repo.CanvasProjectForUser(task.UserID, id)
 	if err == nil {
 		id = canvas.ProjectID
@@ -120,47 +134,52 @@ func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
 		if resource.Status != model.ResourceStatusReady {
 			return errors.New("作品文件尚未保存完成")
 		}
-		effectKey := fmt.Sprintf("materialize:%s:%d", task.ID, index)
-		assetID := generationMediaAssetID(task.ID, index)
-		// Preserve existing user edits on replay; the deterministic key is unique.
-		if _, err := s.repo.AssetForUser(task.UserID, assetID); err == nil {
-			continue
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := s.registerGeneratedMediaAsset(task, resource, checkpoint.Mode, index, len(checkpoint.Items), projectID, policy.Resource); err != nil {
 			return err
 		}
-		now := time.Now()
-		url := resourceFileURL(resource.ID)
-		data := map[string]any{"storageKey": "resource:" + resource.ID, "mimeType": resource.MimeType, "bytes": resource.Size, "width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs}
-		if checkpoint.Mode == "image" {
-			data["dataUrl"] = url
-		} else {
-			data["url"] = url
-		}
-		title := generationMediaAssetTitle(task, checkpoint.Mode, index, len(checkpoint.Items))
-		metadata := map[string]any{"source": "generation-task", "generationEffectKey": effectKey, "taskId": task.ID, "outputIndex": index}
-		if projectID != "" {
-			metadata["projectIds"] = []string{projectID}
-		}
-		payload, err := json.Marshal(map[string]any{"id": assetID, "kind": checkpoint.Mode, "category": model.AssetCategoryMaterial, "status": model.AssetVersionStatusConfirmed, "source": "生成任务", "title": title, "coverUrl": url, "tags": []string{"生成"}, "createdAt": now.UTC().Format(time.RFC3339Nano), "updatedAt": now.UTC().Format(time.RFC3339Nano), "data": data, "metadata": metadata})
-		if err != nil {
-			return err
-		}
-		usage, err := s.repo.UserStorageUsage(task.UserID)
-		if err != nil {
-			return err
-		}
-		if err := validateStructuredStorageQuotaWithPolicy(usage, "asset", true, int64(len(payload)), policy.Resource); err != nil {
-			return err
-		}
-		asset := &model.Asset{ID: assetID, UserID: task.UserID, Kind: checkpoint.Mode, Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: title, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now}
-		if err := s.repo.UpsertAsset(asset); err != nil {
-			return err
-		}
-		if projectID != "" {
-			if err := s.linkAssetToProject(asset, projectID, now); err != nil {
-				return err
-			}
-		}
+	}
+	return nil
+}
+
+func (s *Service) registerGeneratedMediaAsset(task model.Task, resource *model.Resource, kind string, index, count int, projectID string, policy RuntimeResourcePolicy) error {
+	effectKey := fmt.Sprintf("materialize:%s:%d", task.ID, index)
+	assetID := generationMediaAssetID(task.ID, index)
+	// Preserve existing user edits on replay; the deterministic key is unique.
+	if _, err := s.repo.AssetForUser(task.UserID, assetID); err == nil {
+		return nil
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	now := time.Now()
+	url := resourceFileURL(resource.ID)
+	data := map[string]any{"storageKey": "resource:" + resource.ID, "mimeType": resource.MimeType, "bytes": resource.Size, "width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs}
+	if kind == "image" {
+		data["dataUrl"] = url
+	} else {
+		data["url"] = url
+	}
+	title := generationMediaAssetTitle(task, kind, index, count)
+	metadata := map[string]any{"source": "generation-task", "generationEffectKey": effectKey, "taskId": task.ID, "outputIndex": index}
+	if projectID != "" {
+		metadata["projectIds"] = []string{projectID}
+	}
+	payload, err := json.Marshal(map[string]any{"id": assetID, "kind": kind, "category": model.AssetCategoryMaterial, "status": model.AssetVersionStatusConfirmed, "source": "生成任务", "title": title, "coverUrl": url, "tags": []string{"生成"}, "createdAt": now.UTC().Format(time.RFC3339Nano), "updatedAt": now.UTC().Format(time.RFC3339Nano), "data": data, "metadata": metadata})
+	if err != nil {
+		return err
+	}
+	usage, err := s.repo.UserStorageUsage(task.UserID)
+	if err != nil {
+		return err
+	}
+	if err := validateStructuredStorageQuotaWithPolicy(usage, "asset", true, int64(len(payload)), policy); err != nil {
+		return err
+	}
+	asset := &model.Asset{ID: assetID, UserID: task.UserID, Kind: kind, Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: title, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now}
+	if err := s.repo.UpsertAsset(asset); err != nil {
+		return err
+	}
+	if projectID != "" {
+		return s.linkAssetToProject(asset, projectID, now)
 	}
 	return nil
 }

@@ -182,6 +182,15 @@ func (s *Service) ReplaceUserAssets(userID string, req AssetsSyncRequest) ([]jso
 		totalBytes += int64(len(raw))
 	}
 	err := s.host.WithStorageLock(func() error {
+		var err error
+		assets, err = s.repo.MergeImagePPTManagedAssets(userID, assets)
+		if err != nil {
+			return err
+		}
+		totalBytes = 0
+		for _, asset := range assets {
+			totalBytes += int64(len(asset.PayloadJSON))
+		}
 		if err := s.ValidateAssetReplacementCanvasReferences(userID, assets); err != nil {
 			return err
 		}

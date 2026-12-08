@@ -483,6 +483,15 @@ func (r *Repository) DeleteProjectAssetFolder(projectID string, folderID string)
 // 资产首次入库也在此事务内完成（service 层只做内存构造，不预落库），
 // 事务失败时资产一并回滚，不再留下“有资产无链接”的孤儿资产。
 func (r *Repository) LinkProjectAsset(asset *model.Asset, version *model.AssetVersion, link *model.ProjectAssetLink) (bool, error) {
+	if asset == nil || link == nil {
+		return false, gorm.ErrInvalidData
+	}
+	if IsImagePPTAssetID(asset.ID) || IsImagePPTAssetID(link.AssetID) || (version != nil && IsImagePPTAssetID(version.AssetID)) {
+		return false, ErrImagePPTAssetManaged
+	}
+	if asset.ID != link.AssetID || (version != nil && version.AssetID != asset.ID) {
+		return false, gorm.ErrInvalidData
+	}
 	createdLink := false
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		// 资产可能尚未落库（首次导入）或已存在（并发/重试），冲突幂等跳过。
@@ -548,6 +557,9 @@ func (r *Repository) AssetReferenceCount(assetID string) (int64, error) {
 }
 
 func (r *Repository) UpdateAssetDomain(asset *model.Asset) error {
+	if IsImagePPTAssetID(asset.ID) {
+		return ErrImagePPTAssetManaged
+	}
 	return r.db.Model(&model.Asset{}).Where("id = ? AND user_id = ?", asset.ID, asset.UserID).Updates(map[string]any{"category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "updated_at": asset.UpdatedAt}).Error
 }
 
@@ -601,5 +613,8 @@ func (r *Repository) AssetVersionForProject(projectID string, versionID string) 
 }
 
 func (r *Repository) CreateAssetVersion(version *model.AssetVersion) error {
+	if IsImagePPTAssetID(version.AssetID) {
+		return ErrImagePPTAssetManaged
+	}
 	return r.db.Create(version).Error
 }

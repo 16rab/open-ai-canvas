@@ -9,11 +9,13 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import type { DramaSkillRef } from "@/services/api/drama";
 import { SkillLibraryColumn, type SkillChoice } from "./skill-library-column";
 import { useSkillMethodFile } from "./use-skill-method-file";
+import "./drama.css";
 
 /** 加载写作技能的文字步骤：资产提取（作品圣经）、分镜拆分（每集剧本）、剧情段视频提示词。 */
 export type DramaSkillStep = "bible" | "plan" | "script" | "prompt";
 
-const STEP_COPY: Record<DramaSkillStep, { title: string; detail: string; empty: string; foot: string }> = {
+type SkillPickerCopy = { title: string; detail: string; empty: string; foot: string };
+const STEP_COPY: Record<DramaSkillStep, SkillPickerCopy> = {
     plan: {
         title: "选择分集规划技能",
         detail: "从技能库选择分集方法，用于按目标时长安排事件与跨章节的分集界线。",
@@ -54,10 +56,25 @@ export function PromptSkillField(props: Parameters<typeof AuthorizedPromptSkillF
     return allowed ? <AuthorizedPromptSkillField key={userId} {...props} /> : null;
 }
 
-function AuthorizedPromptSkillField({ value, onChange, step = "prompt", compact }: { value?: DramaSkillRef; onChange: (value?: DramaSkillRef) => void; step?: DramaSkillStep; compact?: boolean }) {
+function AuthorizedPromptSkillField({
+    value,
+    onChange,
+    step = "prompt",
+    compact,
+    copy = STEP_COPY[step],
+    maxBytes,
+    disabled,
+}: {
+    value?: DramaSkillRef;
+    onChange: (value?: DramaSkillRef) => void;
+    step?: DramaSkillStep;
+    compact?: boolean;
+    copy?: SkillPickerCopy;
+    maxBytes?: number;
+    disabled?: boolean;
+}) {
     const canManage = useSkillAdministrationAccess();
     const [open, setOpen] = useState(false);
-    const copy = STEP_COPY[step];
     return (
         <div className={`drama-pskill ${compact ? "is-compact" : ""}`}>
             {value ? (
@@ -72,22 +89,23 @@ function AuthorizedPromptSkillField({ value, onChange, step = "prompt", compact 
                             <PenLine className="size-3.5" />
                         </Link>
                     ) : null}
-                    <Button size="small" onClick={() => setOpen(true)}>
+                    <Button size="small" disabled={disabled} aria-label={copy.title} onClick={() => setOpen(true)}>
                         更换
                     </Button>
-                    <Button size="small" type="text" icon={<X className="size-3.5" />} aria-label="不使用技能" onClick={() => onChange(undefined)} />
+                    <Button size="small" disabled={disabled} type="text" icon={<X className="size-3.5" />} aria-label="不使用技能" onClick={() => onChange(undefined)} />
                 </div>
             ) : (
                 <div className="drama-pskill-current is-empty">
                     <span>{compact ? "内置规则" : copy.empty}</span>
-                    <Button size="small" icon={<BookMarked className="size-3.5" />} onClick={() => setOpen(true)}>
+                    <Button size="small" disabled={disabled} aria-label={copy.title} icon={<BookMarked className="size-3.5" />} onClick={() => setOpen(true)}>
                         选择技能
                     </Button>
                 </div>
             )}
             <PromptSkillModal
-                open={open}
-                step={step}
+                open={open && !disabled}
+                copy={copy}
+                maxBytes={maxBytes}
                 initial={value}
                 onClose={() => setOpen(false)}
                 onPick={(ref) => {
@@ -99,8 +117,7 @@ function AuthorizedPromptSkillField({ value, onChange, step = "prompt", compact 
     );
 }
 
-function PromptSkillModal({ open, step, initial, onClose, onPick }: { open: boolean; step: DramaSkillStep; initial?: DramaSkillRef; onClose: () => void; onPick: (value: DramaSkillRef) => void }) {
-    const copy = STEP_COPY[step];
+function PromptSkillModal({ open, copy, maxBytes, initial, onClose, onPick }: { open: boolean; copy: SkillPickerCopy; maxBytes?: number; initial?: DramaSkillRef; onClose: () => void; onPick: (value: DramaSkillRef) => void }) {
     const [skill, setSkill] = useState<SkillChoice | undefined>(initial);
     const skillId = skill?.skillId || "";
     const [path, setPath] = useState(initial?.path || "");
@@ -116,13 +133,17 @@ function PromptSkillModal({ open, step, initial, onClose, onPick }: { open: bool
         setPath((files.find((file) => file.path.toLowerCase() === "skill.md") || files[0]).path);
     }, [files, path, skillId]);
     const charCount = [...content].length;
+    const exceedsLimit = maxBytes !== undefined && ((files.find((file) => file.path === path)?.size ?? 0) > maxBytes || new TextEncoder().encode(content).length > maxBytes);
     return (
         <AppModal open={open} onCancel={onClose} footer={null} width={1080} flush title={null} centered>
             <div className="drama-skill-import">
                 <header className="drama-skill-import-head">
                     <div>
                         <strong>{copy.title}</strong>
-                        <span>{copy.detail} 当手册超出本次可用上下文时，会增加一次按用量计费的文本模型选章任务。</span>
+                        <span>
+                            {copy.detail}
+                            {maxBytes === undefined ? " 当手册超出本次可用上下文时，会增加一次按用量计费的文本模型选章任务。" : ""}
+                        </span>
                     </div>
                 </header>
                 <div className="drama-skill-import-body">
@@ -157,13 +178,15 @@ function PromptSkillModal({ open, step, initial, onClose, onPick }: { open: bool
                             {path || "原文"}
                             {content ? <span>原文 {charCount.toLocaleString("zh-CN")} 字</span> : null}
                         </div>
-                        <pre className="drama-skill-import-content thin-scrollbar">{largeFile ? "文件超过在线预览大小，可直接选用。" : preview || "选择文件后在这里查看全文。"}</pre>
+                        <pre className="drama-skill-import-content thin-scrollbar">
+                            {exceedsLimit ? `文件超过 ${maxBytes! / 1000} KB，请选择较短的方法文件。` : largeFile ? "文件超过在线预览大小，可直接选用。" : preview || "选择文件后在这里查看全文。"}
+                        </pre>
                     </section>
                 </div>
                 <footer className="drama-skill-import-foot">
                     <span>{copy.foot}</span>
                     <Button onClick={onClose}>取消</Button>
-                    <Button type="primary" disabled={!canReference} onClick={() => skill && onPick({ skillId: skill.skillId, skillName: skill.skillName, path })}>
+                    <Button type="primary" disabled={!canReference || exceedsLimit} onClick={() => skill && onPick({ skillId: skill.skillId, skillName: skill.skillName, path })}>
                         使用这个文件
                     </Button>
                 </footer>

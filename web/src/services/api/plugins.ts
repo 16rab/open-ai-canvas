@@ -45,6 +45,8 @@ export async function fetchPluginRuntimeState() {
     return http.get<{ statuses: Record<string, WorkflowPluginStatus>; states: Record<string, PluginState> }>("/plugins/status");
 }
 
+export const pluginRuntimeQueryKey = (userId: string) => ["plugin-runtime", userId] as const;
+
 export async function uploadPlugin(file: File) {
     const body = new FormData();
     body.append("file", file);

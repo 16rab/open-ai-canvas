@@ -8,6 +8,9 @@ export const workspaceRoutePages = {
     canvasProject: preloadableLazy(() => import("@/pages/canvas/project")),
     create: preloadableLazy(() => import("@/pages/create")),
     ecommerce: preloadableLazy(() => import("@/pages/ecommerce")),
+    imagePPTLibrary: preloadableLazy(() => import("@/pages/image-ppt/library-page")),
+    imagePPTCreate: preloadableLazy(() => import("@/pages/image-ppt/create-page")),
+    imagePPTWorkbench: preloadableLazy(() => import("@/pages/image-ppt/workbench-page")),
     imageWorkbench: preloadableLazy(() => import("@/pages/workbench/image-workbench-route")),
     videoWorkbench: preloadableLazy(() => import("@/pages/workbench/video-workbench-page")),
     projects: preloadableLazy(() => import("@/pages/projects")),
@@ -35,6 +38,7 @@ const workspaceRouteSlugs: Record<string, keyof typeof workspaceRoutePages> = {
     settings: "settings",
     referral: "referral",
     ecommerce: "ecommerce",
+    "image-ppt": "imagePPTLibrary",
 };
 
 function warm(key: keyof typeof workspaceRoutePages) {
@@ -47,6 +51,10 @@ export function preloadWorkspaceRoute(pathnameOrSlug: string) {
     const segments = pathnameOrSlug.split(/[?#]/, 1)[0].split("/").filter(Boolean);
     const slug = segments[0] || "create";
     // 具体画布项目由 /canvas/:id 自己加载；不要在认证恢复阶段额外预加载画布列表。
+    if (slug === "image-ppt" && segments.length > 1) {
+        warm(segments[1] === "new" ? "imagePPTCreate" : "imagePPTWorkbench");
+        return;
+    }
     if (slug === "canvas" && segments.length > 1) return;
     if (slug === "projects" && segments.length > 1) {
         warm(segments[1] === "new" ? "projectCreate" : "projectDetail");
